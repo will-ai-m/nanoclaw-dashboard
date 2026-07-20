@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join, resolve } from 'path';
 
 import { getSnapshot, getLastUpdated, getLogBuffer } from './store.js';
+import { listTraceSessions, parseSession } from './traces.js';
 import { overviewPage } from './ui/pages/overview.js';
 import { agentGroupsPage } from './ui/pages/agent-groups.js';
 import { sessionsPage } from './ui/pages/sessions.js';
@@ -16,6 +17,13 @@ import { messagesPage } from './ui/pages/messages.js';
 import { usersPage } from './ui/pages/users.js';
 import { logsPage } from './ui/pages/logs.js';
 import { pokemonOfficePage } from './ui/pages/pokemon-office.js';
+import { tracesPage } from './ui/pages/traces.js';
+
+let dataDirPath: string | null = null;
+
+export function setDataDir(dir: string): void {
+  dataDirPath = dir;
+}
 
 const SPRITES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'sprites');
 
@@ -156,6 +164,31 @@ export async function dispatch(
     return json(res, { lines });
   }
 
+  if (method === 'GET' && path.startsWith('/api/traces')) {
+    if (!dataDirPath) return json(res, { error: 'Traces not configured (dataDir not set)' }, 503);
+
+    const rest = path.slice('/api/traces'.length);
+
+    if (rest === '' || rest === '/') {
+      const sessions = listTraceSessions(dataDirPath);
+      const groupNames = new Map(s?.agent_groups.map((g) => [g.id, g.name]) ?? []);
+      return json(res, sessions.map((sess) => ({ ...sess, agentGroupName: groupNames.get(sess.agentGroupId) ?? sess.agentGroupId })));
+    }
+
+    const parts = rest.replace(/^\//, '').split('/');
+    if (parts.length === 2) {
+      const [agentGroupId, sessionId] = parts;
+      if (!/^[\w-]+$/.test(agentGroupId) || !/^[\w-]+$/.test(sessionId)) {
+        return json(res, { error: 'Invalid id' }, 400);
+      }
+      const parsed = parseSession(dataDirPath, agentGroupId, sessionId);
+      if (!parsed) return json(res, { error: 'Not found' }, 404);
+      return json(res, parsed);
+    }
+
+    return json(res, { error: 'Not found' }, 404);
+  }
+
   if (method === 'GET' && path === '/api/pokemon-office') {
     if (!s) return json(res, { error: 'No data yet' }, 503);
 
@@ -164,7 +197,7 @@ export async function dispatch(
     const msgs = (s as unknown as Record<string, unknown>).messages as MsgEntry[] | undefined;
 
     const active = s.sessions
-      .filter((x) => x.container_status === 'running' || x.container_status === 'idle')
+      .filter((x) => x.container_status === 'running' || x.container_status === 'idle' || x.container_status === 'stopped')
       .sort((a, b) => {
         if (a.container_status !== b.container_status) return a.container_status === 'running' ? -1 : 1;
         return (b.last_active || '') > (a.last_active || '') ? 1 : -1;
@@ -208,6 +241,7 @@ export async function dispatch(
     if (path === '/dashboard/users') return html(res, usersPage());
     if (path === '/dashboard/logs') return html(res, logsPage());
     if (path === '/dashboard/pokemon') return html(res, pokemonOfficePage());
+    if (path.startsWith('/dashboard/traces')) return html(res, tracesPage());
     if (path === '/') {
       res.writeHead(302, { Location: '/dashboard' });
       res.end();

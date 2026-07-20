@@ -7,7 +7,7 @@ import http from 'http';
 
 import type { DashboardConfig, DashboardSnapshot } from './types.js';
 import { setSnapshot, addLogClient, removeLogClient, pushLogLines } from './store.js';
-import { dispatch } from './router.js';
+import { dispatch, setDataDir } from './router.js';
 
 const DEFAULT_PORT = 3100;
 
@@ -21,6 +21,7 @@ export function getDashboardSecret(): string | null {
 export function startDashboard(config: DashboardConfig = {}): void {
   const port = config.port || DEFAULT_PORT;
   dashboardSecret = config.secret || null;
+  if (config.dataDir) setDataDir(config.dataDir);
 
   if (!dashboardSecret) {
     console.warn('[dashboard] Starting without secret — endpoints are unauthenticated');

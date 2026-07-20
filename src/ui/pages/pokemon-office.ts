@@ -88,7 +88,7 @@ export function pokemonOfficePage(): string {
           <span>NO ACTIVE SESSIONS</span>
           <span class="blink">_</span>
         </div>
-        <canvas id="office-canvas" style="display:none"></canvas>
+        <canvas id="office-canvas"></canvas>
       </div>
       <div id="log-strip"></div>
     </div>
@@ -206,7 +206,7 @@ export function pokemonOfficePage(): string {
         const { cx, cy, pokemon, container_status, destination, last_message } = s;
         const img = pokemon && imgs[pokemon.id];
         const isRunning = container_status === 'running';
-        const bob = isRunning ? Math.sin(tick * 0.12) * 3 : 0;
+        const bob = Math.sin(tick * 0.12) * 3;
 
         // ── Dialog box above sprite (last message) ──────────────
         if (last_message) {
@@ -284,6 +284,25 @@ export function pokemonOfficePage(): string {
         ctx.fillText(label, cx, ly + 3);
       }
 
+      function updateMovement() {
+        for (const s of sessions) {
+          if (s.container_status !== 'running') continue;
+          if (s.idleFrames > 0) { s.idleFrames--; continue; }
+          const dx = s.targetX - s.cx;
+          const dy = s.targetY - s.cy;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < 2) {
+            const room = shuffledRooms[s.roomIdx];
+            s.targetX = randIn(room.minX, room.maxX);
+            s.targetY = randIn(room.minY, room.maxY);
+            s.idleFrames = randIn(30, 90);
+          } else {
+            s.cx += dx / dist;
+            s.cy += dy / dist;
+          }
+        }
+      }
+
       function draw() {
         ctx.clearRect(0, 0, BG_W, BG_H);
         if (bgLoaded) {
@@ -295,7 +314,7 @@ export function pokemonOfficePage(): string {
         for (const s of sessions) drawSession(s);
       }
 
-      function loop() { tick++; draw(); requestAnimationFrame(loop); }
+      function loop() { tick++; updateMovement(); draw(); requestAnimationFrame(loop); }
 
       // ── Data ─────────────────────────────────────────────────
       async function loadData() {
@@ -311,13 +330,11 @@ export function pokemonOfficePage(): string {
             data.timestamp ? 'snap ' + timeAgo(data.timestamp) : '';
 
           if (!data.sessions || data.sessions.length === 0) {
-            document.getElementById('no-data-msg').style.display = 'flex';
-            canvas.style.display = 'none';
             sessions = [];
-            return;
           }
 
-          document.getElementById('no-data-msg').style.display = 'none';
+          document.getElementById('no-data-msg').style.display =
+            sessions.length === 0 ? 'flex' : 'none';
           canvas.style.display = 'block';
 
           // Keep existing spawn positions for sessions that haven't changed
@@ -325,19 +342,23 @@ export function pokemonOfficePage(): string {
 
           sessions = data.sessions.map((s, i) => {
             const prev = prevById[s.id];
-            const room = shuffledRooms[i % shuffledRooms.length];
-            const spawn = prev
-              ? { cx: prev.cx, cy: prev.cy }
-              : { cx: randIn(room.minX, room.maxX), cy: randIn(room.minY, room.maxY) };
+            const roomIdx = prev ? prev.roomIdx : i % shuffledRooms.length;
+            const room = shuffledRooms[roomIdx];
+            const spawnX = randIn(room.minX, room.maxX);
+            const spawnY = randIn(room.minY, room.maxY);
             return {
               ...s,
-              ...spawn,
+              cx: prev ? prev.cx : spawnX,
+              cy: prev ? prev.cy : spawnY,
+              targetX: prev ? prev.targetX : spawnX,
+              targetY: prev ? prev.targetY : spawnY,
+              idleFrames: prev ? prev.idleFrames : 0,
+              roomIdx,
               pokemon: prev ? prev.pokemon : shuffledPokemon[i % shuffledPokemon.length],
             };
           });
         } catch {
           document.getElementById('no-data-msg').style.display = 'flex';
-          canvas.style.display = 'none';
         }
       }
 

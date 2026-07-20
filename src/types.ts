@@ -150,4 +150,5 @@ export interface ActivityBucket {
 export interface DashboardConfig {
   port?: number;
   secret?: string;
+  dataDir?: string;
 }
