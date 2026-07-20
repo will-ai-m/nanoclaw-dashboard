@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { href: '/dashboard/messages', label: 'Messages', icon: '&#9993;' },
   { href: '/dashboard/users', label: 'Users', icon: '&#9679;' },
   { href: '/dashboard/logs', label: 'Logs', icon: '&#9776;' },
+  { href: '/dashboard/pokemon', label: 'Pokemon Office', icon: '&#9679;' },
 ];
 
 const CSS = `

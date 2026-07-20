@@ -24,7 +24,8 @@
     "url": "https://github.com/qwibitai/nanoclaw-dashboard.git"
   },
   "files": [
-    "dist/**/*"
+    "dist/**/*",
+    "public/**/*"
   ],
   "devDependencies": {
     "typescript": "^5.7.0",

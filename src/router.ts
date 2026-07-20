@@ -3,8 +3,11 @@
  * All data comes from the in-memory store (populated via POST /api/ingest).
  */
 import type http from 'http';
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join, resolve } from 'path';
 
-import { getSnapshot, getLastUpdated } from './store.js';
+import { getSnapshot, getLastUpdated, getLogBuffer } from './store.js';
 import { overviewPage } from './ui/pages/overview.js';
 import { agentGroupsPage } from './ui/pages/agent-groups.js';
 import { sessionsPage } from './ui/pages/sessions.js';
@@ -12,6 +15,9 @@ import { channelsPage } from './ui/pages/channels.js';
 import { messagesPage } from './ui/pages/messages.js';
 import { usersPage } from './ui/pages/users.js';
 import { logsPage } from './ui/pages/logs.js';
+import { pokemonOfficePage } from './ui/pages/pokemon-office.js';
+
+const SPRITES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'sprites');
 
 function json(res: http.ServerResponse, data: unknown, status = 200): void {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -30,6 +36,23 @@ export async function dispatch(
   res: http.ServerResponse,
 ): Promise<void> {
   const s = getSnapshot();
+
+  // --- Static sprites ---
+  if (method === 'GET' && path.startsWith('/sprites/')) {
+    const file = path.slice('/sprites/'.length);
+    if (/^[\w.-]+$/.test(file)) {
+      try {
+        const buf = readFileSync(join(SPRITES_DIR, file));
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+        res.end(buf);
+        return;
+      } catch {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+    }
+  }
 
   // --- API routes ---
   if (method === 'GET' && path === '/api/status') {
@@ -128,6 +151,53 @@ export async function dispatch(
     return json(res, { sessions: s.context_windows });
   }
 
+  if (method === 'GET' && path === '/api/logs/recent') {
+    const lines = getLogBuffer().slice(-20);
+    return json(res, { lines });
+  }
+
+  if (method === 'GET' && path === '/api/pokemon-office') {
+    if (!s) return json(res, { error: 'No data yet' }, 503);
+
+    type MsgRow = Record<string, unknown>;
+    type MsgEntry = { agentGroupId: string; sessionId: string; outbound: MsgRow[] };
+    const msgs = (s as unknown as Record<string, unknown>).messages as MsgEntry[] | undefined;
+
+    const active = s.sessions
+      .filter((x) => x.container_status === 'running' || x.container_status === 'idle')
+      .sort((a, b) => {
+        if (a.container_status !== b.container_status) return a.container_status === 'running' ? -1 : 1;
+        return (b.last_active || '') > (a.last_active || '') ? 1 : -1;
+      });
+
+    return json(res, {
+      timestamp: s.timestamp,
+      uptime: s.uptime,
+      sessions: active.slice(0, 6).map((session) => {
+        const entry = msgs?.find((m) => m.agentGroupId === session.agent_group_id && m.sessionId === session.id);
+        const lastOut = entry?.outbound?.slice(-1)[0];
+        let lastMessage: string | null = null;
+        if (lastOut?.content) {
+          try {
+            const parsed = JSON.parse(String(lastOut.content));
+            lastMessage = typeof parsed.text === 'string' ? parsed.text : null;
+          } catch {
+            lastMessage = typeof lastOut.content === 'string' ? String(lastOut.content) : null;
+          }
+          if (lastMessage) lastMessage = lastMessage.replace(/\s+/g, ' ').trim().slice(0, 120);
+        }
+        return {
+          id: session.id,
+          container_status: session.container_status,
+          agent_group_name: session.agent_group_name || 'Unknown',
+          channel_type: session.channel_type || '',
+          destination: session.messaging_group_name || session.platform_id || session.channel_type || 'Unknown',
+          last_message: lastMessage,
+        };
+      }),
+    });
+  }
+
   // --- HTML pages ---
   if (method === 'GET') {
     if (path === '/dashboard') return html(res, overviewPage());
@@ -137,6 +207,7 @@ export async function dispatch(
     if (path.startsWith('/dashboard/messages')) return html(res, messagesPage());
     if (path === '/dashboard/users') return html(res, usersPage());
     if (path === '/dashboard/logs') return html(res, logsPage());
+    if (path === '/dashboard/pokemon') return html(res, pokemonOfficePage());
     if (path === '/') {
       res.writeHead(302, { Location: '/dashboard' });
       res.end();
