@@ -154,11 +154,11 @@ export function pokemonOfficePage(): string {
       const shuffledPokemon = [...POKEMON].sort(() => Math.random() - 0.5);
       const shuffledRooms   = [...ROOMS].sort(() => Math.random() - 0.5);
 
-      // Preload sprites
+      // Preload sprites (PokeAPI-hosted, keyed by National Pokedex id)
       const imgs = {};
       for (const p of POKEMON) {
         const img = new Image();
-        img.src = '/sprites/' + p.id + '.png';
+        img.src = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/' + p.id + '.png';
         imgs[p.id] = img;
       }
 
