@@ -22,6 +22,38 @@ export function tracesPage(): string {
     /* Right panel */
     .turn-panel { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 
+    /* Subagent list */
+    .subagent-section { margin-bottom: 10px; }
+    .subagent-toggle {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 12px; cursor: pointer; user-select: none;
+      background: #111; border: 1px solid #222; border-radius: 6px;
+      font-size: 13px; color: #aaa; transition: border-color 0.15s;
+    }
+    .subagent-toggle:hover { border-color: #3a3a3a; color: #ccc; }
+    .subagent-toggle-arrow { font-size: 11px; color: #555; transition: transform 0.15s; }
+    .subagent-toggle.open .subagent-toggle-arrow { transform: rotate(90deg); }
+    .subagent-list { display: none; flex-direction: column; gap: 4px; margin-top: 4px; }
+    .subagent-list.open { display: flex; }
+    .subagent-row {
+      background: #111; border: 1px solid #1e1e1e; border-radius: 5px;
+      display: flex; align-items: center; gap: 8px;
+      padding: 7px 12px; cursor: pointer; user-select: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .subagent-row:hover { background: #161616; border-color: #2a2a2a; }
+    .subagent-row.active { border-color: #7eb8da; background: #0d1e28; }
+    .subagent-desc { font-size: 12px; color: #bbb; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .subagent-id { font-family: monospace; font-size: 10px; color: #555; }
+
+    /* Back link */
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; color: #7eb8da; cursor: pointer;
+      padding: 4px 0; margin-bottom: 8px; background: none; border: none;
+    }
+    .back-link:hover { color: #a8d4ef; }
+
     /* Turn rows */
     .turn-row {
       background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 6px;
@@ -162,6 +194,9 @@ export function tracesPage(): string {
   let allSessions = [];
   let selectedAgentGroupId = null;
   let selectedSessionId = null;
+  let selectedSubagentId = null;
+  let allSubagents = [];
+  let subagentPanelOpen = false;
   let allTurns = [];
   let currentPage = 0;
   let currentTurnIndex = 0;
@@ -216,7 +251,14 @@ export function tracesPage(): string {
     const params = new URLSearchParams(window.location.search);
     const ag = params.get('agentGroupId');
     const sid = params.get('sessionId');
-    if (ag && sid) selectSession(ag, sid);
+    const subId = params.get('subagentId');
+    if (ag && sid) {
+      await selectSession(ag, sid);
+      if (subId) {
+        subagentPanelOpen = true;
+        await selectSubagent(subId);
+      }
+    }
   }
 
   function filterSessions() { renderSessionList(); }
@@ -253,11 +295,15 @@ export function tracesPage(): string {
   async function selectSession(agentGroupId, sessionId) {
     selectedAgentGroupId = agentGroupId;
     selectedSessionId = sessionId;
+    selectedSubagentId = null;
+    allSubagents = [];
+    subagentPanelOpen = false;
 
     // Update URL
     const url = new URL(window.location.href);
     url.searchParams.set('agentGroupId', agentGroupId);
     url.searchParams.set('sessionId', sessionId);
+    url.searchParams.delete('subagentId');
     history.replaceState({}, '', url);
 
     renderSessionList();
@@ -280,13 +326,98 @@ export function tracesPage(): string {
     const sess = allSessions.find((s) => s.sessionId === selectedSessionId);
     window._selectedSessionMeta = sess || null;
 
+    // Load subagents if any
+    if (sess && sess.subagentCount > 0) {
+      try {
+        allSubagents = await api('/api/traces/' + agentGroupId + '/' + sessionId + '/subagents');
+      } catch (e) {
+        allSubagents = [];
+      }
+    }
+
     renderTurns();
+  }
+
+  async function selectSubagent(subagentId) {
+    selectedSubagentId = subagentId;
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('subagentId', subagentId);
+    history.replaceState({}, '', url);
+
+    const panel = document.getElementById('turn-panel');
+    panel.innerHTML = '<div class="loading">Loading…</div>';
+
+    let session;
+    try {
+      session = await api('/api/traces/' + selectedAgentGroupId + '/' + selectedSessionId + '/subagents/' + subagentId);
+    } catch (e) {
+      panel.innerHTML = '<div class="loading">Failed to load subagent.</div>';
+      return;
+    }
+
+    allTurns = session.turns;
+    currentPage = 0;
+    renderTurns();
+  }
+
+  async function backToParentSession() {
+    selectedSubagentId = null;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('subagentId');
+    history.replaceState({}, '', url);
+
+    const panel = document.getElementById('turn-panel');
+    panel.innerHTML = '<div class="loading">Loading…</div>';
+
+    let session;
+    try {
+      session = await api('/api/traces/' + selectedAgentGroupId + '/' + selectedSessionId);
+    } catch (e) {
+      panel.innerHTML = '<div class="loading">Failed to load session.</div>';
+      return;
+    }
+
+    allTurns = session.turns;
+    currentPage = 0;
+    renderTurns();
+  }
+
+  function toggleSubagentPanel() {
+    subagentPanelOpen = !subagentPanelOpen;
+    renderTurns();
+  }
+
+  function renderSubagentPanel() {
+    if (!allSubagents.length) return '';
+    const activeSubagent = selectedSubagentId ? allSubagents.find((s) => s.subagentId === selectedSubagentId) : null;
+    const rows = allSubagents.map((s) => {
+      const isActive = s.subagentId === selectedSubagentId;
+      const totalTok = s.inputTokens + s.outputTokens;
+      return \`<div class="subagent-row\${isActive ? ' active' : ''}" onclick="selectSubagent('\${esc(s.subagentId)}')">
+        <span class="subagent-desc">\${esc(s.description || s.subagentId)}</span>
+        \${badge(s.turnCount + ' turns', 'blue')}
+        \${badge(formatNum(totalTok) + ' tok', 'gray')}
+        <span class="subagent-id">\${esc(s.subagentId.slice(0, 18))}…</span>
+        <span style="font-size:11px;color:#555;">\${timeAgo(s.endTime)}</span>
+      </div>\`;
+    }).join('');
+    const label = activeSubagent
+      ? \`Subagents (\${allSubagents.length}) · viewing: \${esc(activeSubagent.description || activeSubagent.subagentId)}\`
+      : \`Subagents (\${allSubagents.length})\`;
+    return \`<div class="subagent-section">
+      <div class="subagent-toggle\${subagentPanelOpen ? ' open' : ''}" onclick="toggleSubagentPanel()">
+        <span class="subagent-toggle-arrow">&#9654;</span>
+        <span>\${label}</span>
+      </div>
+      <div class="subagent-list\${subagentPanelOpen ? ' open' : ''}">\${rows}</div>
+    </div>\`;
   }
 
   function renderTurns() {
     const panel = document.getElementById('turn-panel');
     if (!allTurns || !allTurns.length) {
-      panel.innerHTML = '<div class="loading">No turns in this session.</div>';
+      panel.innerHTML = (allSubagents.length ? renderSubagentPanel() : '') + '<div class="loading">No turns in this session.</div>';
       return;
     }
 
@@ -296,16 +427,29 @@ export function tracesPage(): string {
     const pageTurns = allTurns.slice(start, end);
 
     const sess = window._selectedSessionMeta;
-    const channelHeader = sess
-      ? \`<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-          \${sess.channelType ? badge(sess.channelType, 'green') : ''}
-          \${sess.channelName ? '<span style="font-size:14px;color:#ccc;"># ' + esc(sess.channelName) + '</span>' : ''}
-          <span style="font-size:13px;color:#555;">\${allTurns.length} API calls · \${esc(sess.agentGroupName || sess.agentGroupId)}</span>
-        </div>\`
-      : '';
+
+    let header = '';
+    if (selectedSubagentId) {
+      const sub = allSubagents.find((s) => s.subagentId === selectedSubagentId);
+      header = \`<div style="margin-bottom:10px;">
+        <button class="back-link" onclick="backToParentSession()">&#8592; Parent session</button>
+        <div style="display:flex;align-items:center;gap:8px;">
+          \${badge('subagent', 'purple')}
+          <span style="font-size:14px;color:#ccc;">\${esc(sub ? (sub.description || sub.subagentId) : selectedSubagentId)}</span>
+          <span style="font-size:13px;color:#555;">\${allTurns.length} API calls</span>
+        </div>
+      </div>\`;
+    } else if (sess) {
+      header = \`<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+        \${sess.channelType ? badge(sess.channelType, 'green') : ''}
+        \${sess.channelName ? '<span style="font-size:14px;color:#ccc;"># ' + esc(sess.channelName) + '</span>' : ''}
+        <span style="font-size:13px;color:#555;">\${allTurns.length} API calls · \${esc(sess.agentGroupName || sess.agentGroupId)}</span>
+      </div>\`;
+    }
 
     panel.innerHTML =
-      channelHeader +
+      header +
+      renderSubagentPanel() +
       renderPagination(start, end, allTurns.length, totalPages) +
       pageTurns.map((t, i) => renderTurnRow(t, start + i)).join('') +
       (totalPages > 1 ? renderPagination(start, end, allTurns.length, totalPages) : '');
@@ -335,7 +479,7 @@ export function tracesPage(): string {
     const hasTools = turn.toolCalls && turn.toolCalls.length > 0;
 
     return \`<div class="turn-row" onclick="openTurnModal(\${index})">
-      <span class="turn-index">#\${index + 1}</span>
+      <span class="turn-index">#\${allTurns.length - index}</span>
       <span class="turn-model">\${esc(turn.model)}</span>
       <span class="turn-badges">
         \${hasTools ? badge(turn.toolCalls.length + ' tool' + (turn.toolCalls.length !== 1 ? 's' : ''), 'blue') : ''}
@@ -374,7 +518,7 @@ export function tracesPage(): string {
   function renderModalContent() {
     const turn = allTurns[currentTurnIndex];
     const total = allTurns.length;
-    const label = '#' + (currentTurnIndex + 1) + ' of ' + total + ' · ' + esc(turn.model) +
+    const label = '#' + (total - currentTurnIndex) + ' of ' + total + ' · ' + esc(turn.model) +
       (turn.stopReason ? ' · stop: ' + esc(turn.stopReason) : '') +
       (turn.timestamp ? ' · ' + fmtDate(turn.timestamp) : '');
     document.getElementById('modal-turn-label').innerHTML = label;
@@ -468,6 +612,9 @@ export function tracesPage(): string {
 
   // Expose functions globally for onclick handlers
   window.selectSession = selectSession;
+  window.selectSubagent = selectSubagent;
+  window.backToParentSession = backToParentSession;
+  window.toggleSubagentPanel = toggleSubagentPanel;
   window.filterSessions = filterSessions;
   window.goPage = goPage;
   window.openTurnModal = openTurnModal;

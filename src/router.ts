@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join, resolve } from 'path';
 
 import { getSnapshot, getLastUpdated, getLogBuffer } from './store.js';
-import { listTraceSessions, parseSession } from './traces.js';
+import { listTraceSessions, parseSession, listSubagents, parseSubagent } from './traces.js';
 import { overviewPage } from './ui/pages/overview.js';
 import { agentGroupsPage } from './ui/pages/agent-groups.js';
 import { sessionsPage } from './ui/pages/sessions.js';
@@ -182,6 +182,24 @@ export async function dispatch(
         return json(res, { error: 'Invalid id' }, 400);
       }
       const parsed = parseSession(dataDirPath, agentGroupId, sessionId);
+      if (!parsed) return json(res, { error: 'Not found' }, 404);
+      return json(res, parsed);
+    }
+
+    if (parts.length === 3 && parts[2] === 'subagents') {
+      const [agentGroupId, sessionId] = parts;
+      if (!/^[\w-]+$/.test(agentGroupId) || !/^[\w-]+$/.test(sessionId)) {
+        return json(res, { error: 'Invalid id' }, 400);
+      }
+      return json(res, listSubagents(dataDirPath, agentGroupId, sessionId));
+    }
+
+    if (parts.length === 4 && parts[2] === 'subagents') {
+      const [agentGroupId, sessionId, , subagentId] = parts;
+      if (!/^[\w-]+$/.test(agentGroupId) || !/^[\w-]+$/.test(sessionId) || !/^agent-[a-f0-9]+$/.test(subagentId)) {
+        return json(res, { error: 'Invalid id' }, 400);
+      }
+      const parsed = parseSubagent(dataDirPath, agentGroupId, sessionId, subagentId);
       if (!parsed) return json(res, { error: 'Not found' }, 404);
       return json(res, parsed);
     }

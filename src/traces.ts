@@ -57,6 +57,19 @@ export interface ParsedSession {
   turns: TraceTurn[];
 }
 
+export interface SubagentSummary {
+  subagentId: string;
+  description: string | null;
+  agentType: string | null;
+  startTime: string;
+  endTime: string;
+  turnCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+}
+
 // ---- Internal JSONL types ----
 
 interface RawUsage {
@@ -215,10 +228,7 @@ export function listTraceSessions(dataDir: string): TraceSessionSummary[] {
   return summaries;
 }
 
-export function parseSession(dataDir: string, agentGroupId: string, sessionId: string): ParsedSession | null {
-  const filePath = sessionFilePath(dataDir, agentGroupId, sessionId);
-  if (!existsSync(filePath)) return null;
-
+function parseEntriesFile(filePath: string, agentGroupId: string, sessionId: string): ParsedSession {
   const entries = parseLines(filePath);
 
   // Index all entries by uuid for parent lookups
@@ -342,5 +352,77 @@ export function parseSession(dataDir: string, agentGroupId: string, sessionId: s
     prevTimestamp = a.timestamp!;
   }
 
+  turns.reverse();
   return { agentGroupId, sessionId, turns };
+}
+
+export function parseSession(dataDir: string, agentGroupId: string, sessionId: string): ParsedSession | null {
+  const filePath = sessionFilePath(dataDir, agentGroupId, sessionId);
+  if (!existsSync(filePath)) return null;
+  return parseEntriesFile(filePath, agentGroupId, sessionId);
+}
+
+export function listSubagents(dataDir: string, agentGroupId: string, sessionId: string): SubagentSummary[] {
+  const subDir = join(
+    dataDir, 'v2-sessions', agentGroupId, '.claude-shared', 'projects', '-workspace-agent', sessionId, 'subagents',
+  );
+  if (!existsSync(subDir)) return [];
+
+  let files: string[];
+  try { files = readdirSync(subDir); } catch { return []; }
+
+  const summaries: SubagentSummary[] = [];
+
+  for (const fname of files) {
+    if (!fname.endsWith('.jsonl')) continue;
+    const subagentId = fname.slice(0, -6);
+    const filePath = join(subDir, fname);
+
+    let description: string | null = null;
+    let agentType: string | null = null;
+    const metaPath = join(subDir, `${subagentId}.meta.json`);
+    if (existsSync(metaPath)) {
+      try {
+        const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as { description?: string; agentType?: string };
+        description = meta.description ?? null;
+        agentType = meta.agentType ?? null;
+      } catch { /* skip */ }
+    }
+
+    try {
+      const text = readFileSync(filePath, 'utf8');
+      let startTime = '', endTime = '';
+      let turnCount = 0, inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheCreationTokens = 0;
+      for (const line of text.split('\n')) {
+        if (!line.trim()) continue;
+        let e: RawEntry;
+        try { e = JSON.parse(line); } catch { continue; }
+        if (!startTime && e.timestamp) startTime = e.timestamp;
+        if (e.timestamp) endTime = e.timestamp;
+        if (e.type === 'assistant') {
+          turnCount++;
+          const u = e.message?.usage;
+          if (u) {
+            inputTokens += u.input_tokens ?? 0;
+            outputTokens += u.output_tokens ?? 0;
+            cacheReadTokens += u.cache_read_input_tokens ?? 0;
+            cacheCreationTokens += u.cache_creation_input_tokens ?? 0;
+          }
+        }
+      }
+      if (turnCount === 0) continue;
+      summaries.push({ subagentId, description, agentType, startTime, endTime, turnCount, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens });
+    } catch { /* skip unreadable */ }
+  }
+
+  summaries.sort((a, b) => (a.startTime > b.startTime ? -1 : 1));
+  return summaries;
+}
+
+export function parseSubagent(dataDir: string, agentGroupId: string, sessionId: string, subagentId: string): ParsedSession | null {
+  const filePath = join(
+    dataDir, 'v2-sessions', agentGroupId, '.claude-shared', 'projects', '-workspace-agent', sessionId, 'subagents', `${subagentId}.jsonl`,
+  );
+  if (!existsSync(filePath)) return null;
+  return parseEntriesFile(filePath, agentGroupId, sessionId);
 }
