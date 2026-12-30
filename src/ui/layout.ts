@@ -203,10 +203,28 @@ export function layout(title: string, activePath: string, bodyHtml: string): str
       if (s == null) return '';
       return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
+    // Older NanoClaw rows hold 'YYYY-MM-DD HH:MM:SS' in UTC; newer ones are ISO.
+    function parseTime(ts) {
+      return new Date(/^\\d{4}-\\d\\d-\\d\\d \\d/.test(ts) ? ts.replace(' ', 'T') + 'Z' : ts);
+    }
+    function localTime(ts) {
+      if (!ts) return '';
+      const d = parseTime(ts);
+      return isNaN(d) ? String(ts) : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    }
+    function formatUptime(s) {
+      const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+      return (d ? d + 'd ' : '') + h + 'h ' + m + 'm';
+    }
+    function kindBadge(kind) {
+      return badge(kind, kind === 'task' ? 'purple' : 'blue');
+    }
+    function containerBadge(status) {
+      return badge(status, status === 'running' ? 'green' : status === 'idle' ? 'yellow' : 'gray');
+    }
     function timeAgo(ts) {
       if (!ts) return 'never';
-      const d = new Date(ts);
-      const s = Math.floor((Date.now() - d.getTime()) / 1000);
+      const s = Math.max(0, Math.floor((Date.now() - parseTime(ts)) / 1000));
       if (s < 60) return s + 's ago';
       if (s < 3600) return Math.floor(s/60) + 'm ago';
       if (s < 86400) return Math.floor(s/3600) + 'h ago';

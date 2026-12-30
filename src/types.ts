@@ -41,6 +41,11 @@ export interface WiringInfo {
   is_group: number;
   unknown_sender_policy: string;
   priority: number;
+  session_mode?: string;
+  engage_mode?: string | null;
+  engage_pattern?: string | null;
+  sender_scope?: string | null;
+  ignored_message_policy?: string | null;
 }
 
 export interface DestinationInfo {
@@ -130,7 +135,12 @@ export interface TokenTotals {
 export interface ContextWindowInfo {
   agentGroupId: string;
   agentGroupName?: string;
+  /** Claude Code session id (the transcript's name). */
   sessionId: string;
+  /** NanoClaw session the transcript belongs to; set when read from `dataDir`. */
+  nanoclawSessionId?: string;
+  label?: string;
+  kind?: string;
   model: string;
   contextTokens: number;
   outputTokens: number;
@@ -150,5 +160,6 @@ export interface ActivityBucket {
 export interface DashboardConfig {
   port?: number;
   secret?: string;
+  /** NanoClaw's `data/` directory. Enables traces, per-session context and live container state. */
   dataDir?: string;
 }

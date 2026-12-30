@@ -9,7 +9,8 @@ import { startDashboard } from './server.js';
 
 const port = parseInt(process.env.DASHBOARD_PORT || '3100', 10);
 const secret = process.env.DASHBOARD_SECRET || undefined;
+const dataDir = process.env.DASHBOARD_DATA_DIR || undefined;
 
-startDashboard({ port, secret });
+startDashboard({ port, secret, dataDir });
 
 console.log(`Waiting for data from NanoClaw (POST /api/ingest)`);

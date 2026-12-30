@@ -9,6 +9,7 @@ import { dirname, join, resolve } from 'path';
 
 import { getSnapshot, getLastUpdated, getLogBuffer } from './store.js';
 import { listTraceSessions, parseSession, listSubagents, parseSubagent } from './traces.js';
+import { agentLabels, getMessages, transcriptOwner, viewContext, viewOffice, viewSessions, viewTokens } from './view.js';
 import { overviewPage } from './ui/pages/overview.js';
 import { agentGroupsPage } from './ui/pages/agent-groups.js';
 import { sessionsPage } from './ui/pages/sessions.js';
@@ -69,16 +70,19 @@ export async function dispatch(
 
   if (method === 'GET' && path === '/api/overview') {
     if (!s) return json(res, { error: 'No data yet' }, 503);
+    const sessions = viewSessions(s, dataDirPath);
     return json(res, {
-      assistantName: s.assistant_name,
+      // `assistant_name` is an install-wide default that NanoClaw has deprecated; agents have their own names.
+      assistantName: [...new Set(s.agent_groups.map((g) => g.name))].join(', ') || s.assistant_name,
       uptime: s.uptime,
       agentGroups: {
         total: s.agent_groups.length,
         list: s.agent_groups.map((g) => ({ id: g.id, name: g.name, folder: g.folder })),
       },
       sessions: {
-        active: s.sessions.filter((x) => x.status === 'active').length,
-        running: s.sessions.filter((x) => x.container_status === 'running' || x.container_status === 'idle').length,
+        active: sessions.filter((x) => x.status === 'active').length,
+        tasks: sessions.filter((x) => x.status === 'active' && x.kind === 'task').length,
+        running: sessions.filter((x) => x.container_status === 'running' || x.container_status === 'idle').length,
       },
       channels: {
         registered: s.channels.filter((c) => c.isRegistered).map((c) => c.channelType),
@@ -102,7 +106,13 @@ export async function dispatch(
 
   if (method === 'GET' && path === '/api/agent-groups') {
     if (!s) return json(res, { error: 'No data yet' }, 503);
-    return json(res, s.agent_groups);
+    const sessions = viewSessions(s, dataDirPath);
+    return json(res, s.agent_groups.map((g) => ({
+      ...g,
+      runningSessions: sessions.filter(
+        (x) => x.agent_group_id === g.id && (x.container_status === 'running' || x.container_status === 'idle'),
+      ).length,
+    })));
   }
 
   if (method === 'GET' && path.startsWith('/api/agent-groups/')) {
@@ -112,7 +122,7 @@ export async function dispatch(
     if (!group) return json(res, { error: 'Not found' }, 404);
     return json(res, {
       group,
-      sessions: s.sessions.filter((x) => x.agent_group_id === id),
+      sessions: viewSessions(s, dataDirPath).filter((x) => x.agent_group_id === id),
       wirings: group.wirings,
       destinations: group.destinations,
       members: group.members,
@@ -122,13 +132,20 @@ export async function dispatch(
 
   if (method === 'GET' && path === '/api/sessions') {
     if (!s) return json(res, { error: 'No data yet' }, 503);
-    return json(res, s.sessions);
+    return json(res, viewSessions(s, dataDirPath));
   }
 
   if (method === 'GET' && path === '/api/channels') {
     if (!s) return json(res, { error: 'No data yet' }, 503);
+    const agents = agentLabels(s.agent_groups);
     return json(res, {
-      channels: s.channels,
+      channels: s.channels.map((c) => ({
+        ...c,
+        groups: c.groups.map((g) => ({
+          ...g,
+          agents: g.agents.map((a) => ({ ...a, agent_group_name: agents.get(a.agent_group_id) ?? a.agent_group_name })),
+        })),
+      })),
       liveAdapters: s.channels.filter((c) => c.isLive).map((c) => c.channelType),
       registeredChannels: s.channels.filter((c) => c.isRegistered).map((c) => c.channelType),
     });
@@ -139,24 +156,27 @@ export async function dispatch(
     const agentGroupId = params.get('agentGroupId');
     const sessionId = params.get('sessionId');
     if (!agentGroupId || !sessionId) return json(res, { error: 'agentGroupId and sessionId required', inbound: [], outbound: [] });
-    const msgs = (s as unknown as Record<string, unknown>).messages as Array<{ agentGroupId: string; sessionId: string; inbound: unknown[]; outbound: unknown[] }> | undefined;
-    const match = msgs?.find((m) => m.agentGroupId === agentGroupId && m.sessionId === sessionId);
+    const match = getMessages(s).find((m) => m.agentGroupId === agentGroupId && m.sessionId === sessionId);
     return json(res, match || { inbound: [], outbound: [] });
   }
 
   if (method === 'GET' && path === '/api/users') {
     if (!s) return json(res, { error: 'No data yet' }, 503);
-    return json(res, s.users);
+    const agents = agentLabels(s.agent_groups);
+    return json(res, s.users.map((u) => ({
+      ...u,
+      memberships: u.memberships.map((m) => ({ ...m, agent_group_name: agents.get(m.agent_group_id) ?? m.agent_group_name })),
+    })));
   }
 
   if (method === 'GET' && path === '/api/tokens/summary') {
     if (!s) return json(res, { error: 'No data yet' }, 503);
-    return json(res, s.tokens);
+    return json(res, viewTokens(s, dataDirPath));
   }
 
   if (method === 'GET' && path === '/api/context') {
     if (!s) return json(res, { error: 'No data yet' }, 503);
-    return json(res, { sessions: s.context_windows });
+    return json(res, { sessions: viewContext(s, dataDirPath) });
   }
 
   if (method === 'GET' && path === '/api/logs/recent') {
@@ -170,9 +190,17 @@ export async function dispatch(
     const rest = path.slice('/api/traces'.length);
 
     if (rest === '' || rest === '/') {
-      const sessions = listTraceSessions(dataDirPath);
-      const groupNames = new Map(s?.agent_groups.map((g) => [g.id, g.name]) ?? []);
-      return json(res, sessions.map((sess) => ({ ...sess, agentGroupName: groupNames.get(sess.agentGroupId) ?? sess.agentGroupId })));
+      const agents = agentLabels(s?.agent_groups ?? []);
+      const sessions = s ? viewSessions(s, dataDirPath) : [];
+      return json(res, listTraceSessions(dataDirPath).map(({ transcript, summary }) => {
+        const owner = s ? transcriptOwner(transcript, s, sessions) : null;
+        return {
+          ...summary,
+          agentGroupName: agents.get(summary.agentGroupId) ?? summary.agentGroupId,
+          label: owner?.label ?? null,
+          kind: owner?.kind ?? null,
+        };
+      }));
     }
 
     const parts = rest.replace(/^\//, '').split('/');
@@ -209,44 +237,7 @@ export async function dispatch(
 
   if (method === 'GET' && path === '/api/pokemon-office') {
     if (!s) return json(res, { error: 'No data yet' }, 503);
-
-    type MsgRow = Record<string, unknown>;
-    type MsgEntry = { agentGroupId: string; sessionId: string; outbound: MsgRow[] };
-    const msgs = (s as unknown as Record<string, unknown>).messages as MsgEntry[] | undefined;
-
-    const active = s.sessions
-      .filter((x) => x.container_status === 'running' || x.container_status === 'idle' || x.container_status === 'stopped')
-      .sort((a, b) => {
-        if (a.container_status !== b.container_status) return a.container_status === 'running' ? -1 : 1;
-        return (b.last_active || '') > (a.last_active || '') ? 1 : -1;
-      });
-
-    return json(res, {
-      timestamp: s.timestamp,
-      uptime: s.uptime,
-      sessions: active.slice(0, 6).map((session) => {
-        const entry = msgs?.find((m) => m.agentGroupId === session.agent_group_id && m.sessionId === session.id);
-        const lastOut = entry?.outbound?.slice(-1)[0];
-        let lastMessage: string | null = null;
-        if (lastOut?.content) {
-          try {
-            const parsed = JSON.parse(String(lastOut.content));
-            lastMessage = typeof parsed.text === 'string' ? parsed.text : null;
-          } catch {
-            lastMessage = typeof lastOut.content === 'string' ? String(lastOut.content) : null;
-          }
-          if (lastMessage) lastMessage = lastMessage.replace(/\s+/g, ' ').trim().slice(0, 120);
-        }
-        return {
-          id: session.id,
-          container_status: session.container_status,
-          agent_group_name: session.agent_group_name || 'Unknown',
-          channel_type: session.channel_type || '',
-          destination: session.messaging_group_name || session.platform_id || session.channel_type || 'Unknown',
-          last_message: lastMessage,
-        };
-      }),
-    });
+    return json(res, viewOffice(s, dataDirPath));
   }
 
   // --- HTML pages ---

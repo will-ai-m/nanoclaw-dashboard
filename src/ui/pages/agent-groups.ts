@@ -31,7 +31,7 @@ export function agentGroupsPage(): string {
             '<td>' + esc(g.folder) + '</td>' +
             '<td>' + g.sessionCount + '</td>' +
             '<td>' + (g.runningSessions > 0 ? badge(g.runningSessions, 'green') : badge('0', 'gray')) + '</td>' +
-            '<td style="color:#666">' + esc(g.created_at) + '</td></tr>'
+            '<td style="color:#666">' + esc(localTime(g.created_at)) + '</td></tr>'
           ).join('') + '</table>';
       } catch (e) {
         document.getElementById('content').innerHTML = '<div class="loading">Error: ' + esc(e.message) + '</div>';
@@ -50,29 +50,26 @@ export function agentGroupsPage(): string {
         html += '<div class="detail-panel">';
         html += detailRow('ID', g.id);
         html += detailRow('Folder', g.folder);
-        html += detailRow('Provider', g.agent_provider || 'default');
-        html += detailRow('Created', g.created_at);
-        if (g.container_config) {
-          const cc = g.container_config;
-          if (cc.packages) {
-            const pkgs = [...(cc.packages.apt || []), ...(cc.packages.npm || [])];
-            if (pkgs.length) html += detailRow('Packages', pkgs.join(', '));
-          }
-          if (cc.mcpServers) {
-            html += detailRow('MCP Servers', Object.keys(cc.mcpServers).join(', '));
-          }
-        }
+        // container_configs row; its list columns are JSON strings
+        const cc = g.container_config || {};
+        html += detailRow('Provider', cc.provider || g.agent_provider || 'default');
+        html += detailRow('Created', localTime(g.created_at));
+        if (cc.model) html += detailRow('Model', cc.model + (cc.effort ? ' (' + cc.effort + ' effort)' : ''));
+        if (cc.timezone) html += detailRow('Timezone', cc.timezone);
+        const pkgs = [...fromJson(cc.packages_apt, []), ...fromJson(cc.packages_npm, [])];
+        if (pkgs.length) html += detailRow('Packages', pkgs.join(', '));
+        const mcp = Object.keys(fromJson(cc.mcp_servers, {}));
+        if (mcp.length) html += detailRow('MCP Servers', mcp.join(', '));
         html += '</div>';
 
         // Sessions
         html += '<h3 class="section-title">Sessions (' + data.sessions.length + ')</h3>';
         if (data.sessions.length > 0) {
-          html += '<table><tr><th>ID</th><th>Status</th><th>Container</th><th>Last Active</th></tr>';
+          html += '<table><tr><th>Type</th><th>Session</th><th>Status</th><th>Container</th><th>Last Active</th></tr>';
           for (const s of data.sessions) {
             const statusBadge = s.status === 'active' ? badge('active', 'green') : badge(s.status, 'gray');
-            const containerBadge = s.container_status === 'running' ? badge('running', 'green') :
-              s.container_status === 'idle' ? badge('idle', 'yellow') : badge(s.container_status, 'gray');
-            html += '<tr><td style="font-size:11px;color:#666" title="' + esc(s.id) + '">' + esc(truncId(s.id, 28)) + '</td><td>' + statusBadge + '</td><td>' + containerBadge + '</td><td>' + timeAgo(s.last_active) + '</td></tr>';
+            html += '<tr><td>' + kindBadge(s.kind) + '</td><td>' + esc(s.label) + '<div style="font-size:11px;color:#555">' + esc(s.id) + '</div></td>' +
+              '<td>' + statusBadge + '</td><td>' + containerBadge(s.container_status) + '</td><td>' + timeAgo(s.last_active) + '</td></tr>';
           }
           html += '</table>';
         }
@@ -80,14 +77,16 @@ export function agentGroupsPage(): string {
         // Messaging groups (wirings)
         html += '<h3 class="section-title">Channel Wirings (' + data.wirings.length + ')</h3>';
         if (data.wirings.length > 0) {
-          html += '<table><tr><th>Channel</th><th>Name / ID</th><th>Policy</th><th>Priority</th></tr>';
+          html += '<table><tr><th>Channel</th><th>Name / ID</th><th>Responds to</th><th>Senders</th><th>Unknown senders</th><th>Session</th></tr>';
           for (const w of data.wirings) {
             const wName = w.mg_name || friendlyId(w.channel_type, w.platform_id);
             const policy = w.unknown_sender_policy || 'strict';
             html += '<tr><td>' + badge(w.channel_type, 'blue') + '</td>' +
               '<td><span style="font-weight:500">' + esc(wName) + '</span><div style="font-size:11px;color:#555" title="' + esc(w.platform_id) + '">' + esc(truncId(w.platform_id, 35)) + '</div></td>' +
+              '<td>' + engagement(w) + '</td>' +
+              '<td>' + esc(w.sender_scope || 'all') + '</td>' +
               '<td>' + badge(policy, policy === 'public' ? 'green' : policy === 'strict' ? 'red' : 'yellow') + '</td>' +
-              '<td>' + w.priority + '</td></tr>';
+              '<td>' + esc(w.session_mode || 'shared') + '</td></tr>';
           }
           html += '</table>';
         }
@@ -107,10 +106,10 @@ export function agentGroupsPage(): string {
         if (data.admins.length > 0 || data.members.length > 0) {
           html += '<table><tr><th>User</th><th>Role</th><th>Since</th></tr>';
           for (const a of data.admins) {
-            html += '<tr><td>' + esc(a.display_name || a.user_id) + '</td><td>' + badge('admin', 'purple') + '</td><td>' + esc(a.granted_at) + '</td></tr>';
+            html += '<tr><td>' + esc(a.display_name || a.user_id) + '</td><td>' + badge('admin', 'purple') + '</td><td>' + esc(localTime(a.granted_at)) + '</td></tr>';
           }
           for (const m of data.members) {
-            html += '<tr><td>' + esc(m.display_name || m.user_id) + '</td><td>' + badge('member', 'gray') + '</td><td>' + esc(m.added_at) + '</td></tr>';
+            html += '<tr><td>' + esc(m.display_name || m.user_id) + '</td><td>' + badge('member', 'gray') + '</td><td>' + esc(localTime(m.added_at)) + '</td></tr>';
           }
           html += '</table>';
         }
@@ -119,6 +118,20 @@ export function agentGroupsPage(): string {
       } catch (e) {
         document.getElementById('detail').innerHTML = '<div class="loading">Error: ' + esc(e.message) + '</div>';
       }
+    }
+
+    function fromJson(value, fallback) {
+      try { return JSON.parse(value) || fallback; } catch { return fallback; }
+    }
+
+    // engage_pattern '.' is NanoClaw's sentinel for "every message"
+    function engagement(w) {
+      if (w.engage_mode === 'pattern') {
+        return w.engage_pattern === '.' ? 'every message' : 'messages matching <code>' + esc(w.engage_pattern) + '</code>';
+      }
+      if (w.engage_mode === 'mention') return 'mentions';
+      if (w.engage_mode === 'mention-sticky') return 'mentions, then the whole thread';
+      return esc(w.engage_mode || '-');
     }
 
     function detailRow(label, value) {

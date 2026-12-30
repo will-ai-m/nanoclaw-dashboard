@@ -32,6 +32,8 @@ export function pokemonOfficePage(): string {
       }
       #office-canvas-wrap {
         flex: 1;
+        min-height: 0;
+        position: relative;
         overflow: auto;
         background: #1a1208;
         display: flex;
@@ -40,23 +42,31 @@ export function pokemonOfficePage(): string {
       }
       #office-canvas {
         display: block;
-        image-rendering: pixelated;
-        image-rendering: crisp-edges;
-        max-width: 100%;
-        height: auto;
+        width: 100%;
+        max-width: 1760px;
+        aspect-ratio: 1408 / 768;
+      }
+      #office-header .dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 5px;
       }
       #no-data-msg {
-        display: flex;
+        position: absolute;
+        inset: 0;
+        background: rgba(10,8,8,0.6);
+        display: none;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 16px;
-        height: 300px;
         font-family: 'Courier New', monospace;
-        color: #b8b080;
-        font-size: 13px;
+        color: #f8f8d8;
+        font-size: 18px;
+        font-weight: bold;
         letter-spacing: 3px;
-        width: 100%;
       }
       @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
       .blink { animation: blink 1s steps(1) infinite; }
@@ -79,16 +89,17 @@ export function pokemonOfficePage(): string {
     <div class="pokemon-office-wrapper">
       <div id="office-header">
         <span class="title">&#9679; Pokemon Office</span>
+        <span id="hdr-status"></span>
         <span id="hdr-time"></span>
         <span id="hdr-uptime"></span>
         <span id="hdr-snap"></span>
       </div>
       <div id="office-canvas-wrap">
+        <canvas id="office-canvas"></canvas>
         <div id="no-data-msg">
-          <span>NO ACTIVE SESSIONS</span>
+          <span id="no-data-text"></span>
           <span class="blink">_</span>
         </div>
-        <canvas id="office-canvas"></canvas>
       </div>
       <div id="log-strip"></div>
     </div>
@@ -100,32 +111,24 @@ export function pokemonOfficePage(): string {
       const SPR  = 84;        // sprite display size
       const SPR_R = SPR / 2;  // 42
 
-      // ── Room spawn zones (1408×768 display coords) ───────────
+      // ── Rooms (1408×768, read off the background image) ──────
       //
-      // Derived from exact pixel sampling of the background image.
+      // left/right: inner walls, which speech bubbles and labels stay within.
+      // min/max:    where the centre of a sprite may stand, clear of walls.
       //
-      // Measured wall positions:
-      //   Outer border:      top y=0–31, bot y=750+, left x=0–35, right x=1390+
-      //   Corridor walls:    left x=636–675 (dark), carpet x=676–737, right x=738–746
-      //   Top/Mid divider:   y=270–284 (bright cream inner wall band)
-      //   Mid/Bot divider:   y=508–532
-      //
-      // Floor extents per room:
-      //   Left rooms:  x=36–632
-      //   Right rooms: x=746–1389
-      //   Top row:     y=32–268
-      //   Mid row:     y=286–506
-      //   Bot row:     y=532–748
-      //
-      // Spawn range = floor extent inset by (SPR_R=42 + 10px buffer = 52px)
-      //
+      // Order matters: the first session (working, or most recent) gets the
+      // first free room. One room per session; /api/pokemon-office caps at 10.
       const ROOMS = [
-        { minX:  88, maxX: 580, minY:  84, maxY: 216 },  // top-left
-        { minX: 798, maxX:1337, minY:  84, maxY: 216 },  // top-right
-        { minX:  88, maxX: 580, minY: 338, maxY: 454 },  // mid-left
-        { minX: 798, maxX:1337, minY: 338, maxY: 454 },  // mid-right
-        { minX:  88, maxX: 580, minY: 584, maxY: 696 },  // bot-left
-        { minX: 798, maxX:1337, minY: 584, maxY: 696 },  // bot-right
+        { left:   36, right:  598, minX:  280, maxX:  500, minY: 175, maxY: 205 },  // pool room
+        { left: 1092, right: 1373, minX: 1145, maxX: 1325, minY: 430, maxY: 660 },  // open-plan office
+        { left:   36, right:  528, minX:   95, maxX:  240, minY: 640, maxY: 665 },  // shop
+        { left:  352, right:  598, minX:  400, maxX:  545, minY: 420, maxY: 446 },  // kitchen
+        { left:  808, right: 1056, minX:  855, maxX: 1005, minY: 185, maxY: 205 },  // office, top
+        { left:   36, right:  317, minX:   85, maxX:  270, minY: 415, maxY: 446 },  // office 3
+        { left: 1092, right: 1373, minX: 1145, maxX: 1325, minY: 185, maxY: 210 },  // boss's office
+        { left:  808, right: 1056, minX:  855, maxX: 1005, minY: 420, maxY: 446 },  // copy room
+        { left:  880, right: 1090, minX:  930, maxX: 1040, minY: 645, maxY: 668 },  // office 5
+        { left:  600, right:  808, minX:  680, maxX:  728, minY: 230, maxY: 560 },  // corridor
       ];
 
       function randIn(min, max) { return Math.round(min + Math.random() * (max - min)); }
@@ -152,7 +155,6 @@ export function pokemonOfficePage(): string {
 
       // Shuffle on page load — re-rolls every refresh
       const shuffledPokemon = [...POKEMON].sort(() => Math.random() - 0.5);
-      const shuffledRooms   = [...ROOMS].sort(() => Math.random() - 0.5);
 
       // Preload sprites (PokeAPI-hosted, keyed by National Pokedex id)
       const imgs = {};
@@ -169,54 +171,69 @@ export function pokemonOfficePage(): string {
 
       const canvas = document.getElementById('office-canvas');
       const ctx = canvas.getContext('2d');
-      ctx.imageSmoothingEnabled = false;
-      canvas.width  = BG_W;
-      canvas.height = BG_H;
+
+      // Draw in map coordinates but at the screen's own resolution, so text stays sharp.
+      function fitCanvas() {
+        const width = Math.round((canvas.clientWidth || BG_W) * (window.devicePixelRatio || 1));
+        if (canvas.width === width) return;
+        canvas.width = width;
+        canvas.height = Math.round(width * BG_H / BG_W);
+        ctx.setTransform(width / BG_W, 0, 0, width / BG_W, 0, 0);
+        ctx.imageSmoothingEnabled = false;
+      }
 
       let sessions = [];  // rendered session objects with spawn pos + pokemon
       let tick = 0;
 
+      const STATUS = {
+        running: { color: '#48c848', text: 'working' },
+        idle:    { color: '#f8c800', text: 'idle' },
+        stopped: { color: '#8890a0', text: 'asleep' },
+      };
+      function statusOf(s) { return STATUS[s.container_status] || STATUS.stopped; }
+
       // ── Text helpers ─────────────────────────────────────────
-      const WRAP_CHARS = 34;
-      function wrapText(text, maxLines) {
-        if (!text) return [];
+      function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+      function clip(text, maxW) {
+        if (ctx.measureText(text).width <= maxW) return text;
+        while (text && ctx.measureText(text + '…').width > maxW) text = text.slice(0, -1);
+        return text.trimEnd() + '…';
+      }
+
+      // Uses the current ctx.font
+      function wrapText(text, maxW, maxLines) {
         const words = text.split(' ');
         const lines = [];
-        let line = '';
-        for (const word of words) {
-          const candidate = line ? line + ' ' + word : word;
-          if (candidate.length > WRAP_CHARS && line) {
-            lines.push(line);
-            line = word;
-            if (lines.length >= maxLines) break;
-          } else {
-            line = candidate;
-          }
-        }
-        if (line && lines.length < maxLines) lines.push(line);
-        // Add ellipsis if text was truncated
-        if (lines.length === maxLines && line && !text.endsWith(lines[maxLines - 1])) {
-          lines[maxLines - 1] = lines[maxLines - 1].slice(0, WRAP_CHARS - 1) + '…';
+        while (words.length && lines.length < maxLines) {
+          let line = words.shift();
+          while (words.length && ctx.measureText(line + ' ' + words[0]).width <= maxW) line += ' ' + words.shift();
+          if (words.length && lines.length === maxLines - 1) line += ' ' + words.join(' ');
+          lines.push(clip(line, maxW));
+          if (lines.length === maxLines) break;
         }
         return lines;
       }
 
       // ── Drawing ───────────────────────────────────────────────
       function drawSession(s) {
-        const { cx, cy, pokemon, container_status, destination, last_message } = s;
+        const { cx, cy, pokemon, last_message } = s;
+        const room = ROOMS[s.roomIdx];
         const img = pokemon && imgs[pokemon.id];
-        const isRunning = container_status === 'running';
-        const bob = Math.sin(tick * 0.12) * 3;
+        const isRunning = s.container_status === 'running';
+        const isAsleep = statusOf(s) === STATUS.stopped;
+        const bob = Math.sin(tick * (isAsleep ? 0.04 : 0.12)) * (isAsleep ? 1.5 : 3);
 
         // ── Dialog box above sprite (last message) ──────────────
         if (last_message) {
-          const lines = wrapText(last_message, 2);
-          const lineH = 13;
-          const padX = 8, padY = 5;
-          const boxW = 220;
-          const boxH = lines.length * lineH + padY * 2;
-          const boxX = cx - boxW / 2;
-          const arrowTipY = cy - SPR_R + bob - 6;
+          const lineH = 14;
+          const padX = 9, padY = 8;
+          const boxW = Math.min(236, room.right - room.left - 8);
+          ctx.font = '11px "Courier New",monospace';
+          const lines = wrapText(last_message, boxW - padX * 2, 3);
+          const boxH = lines.length * lineH + padY * 2 - 2;
+          const boxX = clamp(cx - boxW / 2, room.left + 4, room.right - 4 - boxW);
+          const arrowTipY = cy - SPR_R + bob - 2;
           const boxY = arrowTipY - boxH - 8;
 
           // Box background
@@ -248,7 +265,6 @@ export function pokemonOfficePage(): string {
           ctx.stroke();
 
           // Text
-          ctx.font = '9px "Courier New",monospace';
           ctx.fillStyle = '#f8f8d8';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'top';
@@ -263,25 +279,51 @@ export function pokemonOfficePage(): string {
         }
 
         // ── Status dot (top-left corner of sprite) ─────────────
-        const dotColor = isRunning ? '#48c848' : '#f8c800';
         const dotR = isRunning ? 4 + Math.abs(Math.sin(tick * 0.15)) * 1.5 : 4;
-        ctx.fillStyle = dotColor;
+        ctx.fillStyle = statusOf(s).color;
         ctx.beginPath();
         ctx.arc(cx - SPR_R + 6, cy - SPR_R + bob + 6, dotR, 0, Math.PI * 2);
         ctx.fill();
 
-        // ── Label below sprite: PokemonName · destination ──────
-        const label = (pokemon ? pokemon.name + ' \xb7 ' : '') + destination;
-        ctx.font = 'bold 10px "Courier New",monospace';
+        // ── Zzz for sleeping sessions ──────────────────────────
+        if (isAsleep) {
+          const phase = Math.floor(tick / 40) % 4;
+          ctx.fillStyle = '#e8ecff';
+          ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+          ctx.lineWidth = 3;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          for (let i = 0; i < phase; i++) {
+            ctx.font = 'bold ' + (10 + i * 3) + 'px "Courier New",monospace';
+            const zx = cx + SPR_R - 14 + i * 9;
+            const zy = cy - 12 - i * 9;
+            ctx.strokeText('z', zx, zy);
+            ctx.fillText('z', zx, zy);
+          }
+        }
+
+        // ── Labels below sprite: session, then Pokemon · status ─
+        const maxW = room.right - room.left - 8;
+        const ly = cy + SPR_R + bob + 2;
+        const since = isRunning ? '' : ' ' + timeAgo(s.last_active);
+        drawLabel((s.kind === 'task' ? '\u23F0 ' : '') + s.label, 'bold 12px', '#f8f8d8', cx, ly, 17, room, maxW);
+        drawLabel(
+          (pokemon ? pokemon.name + ' \xb7 ' : '') + statusOf(s).text + since,
+          '10px', '#b8c0d8', cx, ly + 17, 14, room, maxW,
+        );
+      }
+
+      function drawLabel(text, font, color, cx, y, h, room, maxW) {
+        ctx.font = font + ' "Courier New",monospace';
         ctx.textAlign = 'center';
-        const lw = ctx.measureText(label).width + 12;
-        const lx = cx - lw / 2;
-        const ly = cy + SPR_R + bob + 5;
-        ctx.fillStyle = 'rgba(0,0,0,0.75)';
-        ctx.fillRect(lx, ly, lw, 15);
-        ctx.fillStyle = '#f8f8d8';
-        ctx.textBaseline = 'top';
-        ctx.fillText(label, cx, ly + 3);
+        ctx.textBaseline = 'middle';
+        text = clip(text, maxW - 12);
+        const w = ctx.measureText(text).width + 12;
+        const x = clamp(cx, room.left + 4 + w / 2, room.right - 4 - w / 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.78)';
+        ctx.fillRect(x - w / 2, y, w, h);
+        ctx.fillStyle = color;
+        ctx.fillText(text, x, y + h / 2 + 1);
       }
 
       function updateMovement() {
@@ -292,7 +334,7 @@ export function pokemonOfficePage(): string {
           const dy = s.targetY - s.cy;
           const dist = Math.sqrt(dx * dx + dy * dy);
           if (dist < 2) {
-            const room = shuffledRooms[s.roomIdx];
+            const room = ROOMS[s.roomIdx];
             s.targetX = randIn(room.minX, room.maxX);
             s.targetY = randIn(room.minY, room.maxY);
             s.idleFrames = randIn(30, 90);
@@ -304,6 +346,7 @@ export function pokemonOfficePage(): string {
       }
 
       function draw() {
+        fitCanvas();
         ctx.clearRect(0, 0, BG_W, BG_H);
         if (bgLoaded) {
           ctx.drawImage(bgImg, 0, 0, BG_W, BG_H);
@@ -311,7 +354,8 @@ export function pokemonOfficePage(): string {
           ctx.fillStyle = '#685840';
           ctx.fillRect(0, 0, BG_W, BG_H);
         }
-        for (const s of sessions) drawSession(s);
+        // Back to front, so nearer Pokemon overlap the ones behind
+        for (const s of [...sessions].sort((a, b) => a.cy - b.cy)) drawSession(s);
       }
 
       function loop() { tick++; updateMovement(); draw(); requestAnimationFrame(loop); }
@@ -323,43 +367,45 @@ export function pokemonOfficePage(): string {
 
           const now = new Date();
           document.getElementById('hdr-time').textContent = now.toLocaleTimeString();
-          const u = data.uptime || 0;
-          document.getElementById('hdr-uptime').textContent =
-            'up ' + Math.floor(u / 3600) + 'h ' + Math.floor((u % 3600) / 60) + 'm';
+          document.getElementById('hdr-uptime').textContent = 'up ' + formatUptime(data.uptime || 0);
           document.getElementById('hdr-snap').textContent =
             data.timestamp ? 'snap ' + timeAgo(data.timestamp) : '';
 
-          if (!data.sessions || data.sessions.length === 0) {
-            sessions = [];
-          }
+          const count = (text) => data.sessions.filter((s) => statusOf(s).text === text).length;
+          document.getElementById('hdr-status').innerHTML =
+            Object.values(STATUS).map((st) =>
+              '<span class="dot" style="background:' + st.color + '"></span>' + count(st.text) + ' ' + st.text
+            ).join(' &nbsp; ') +
+            (data.total > data.sessions.length ? ' &nbsp; +' + (data.total - data.sessions.length) + ' not shown' : '');
 
-          document.getElementById('no-data-msg').style.display =
-            sessions.length === 0 ? 'flex' : 'none';
-          canvas.style.display = 'block';
+          // Sessions already in the office keep their room, spot and Pokemon;
+          // new ones get whatever is free.
+          const prevById = new Map(sessions.map((s) => [s.id, s]));
+          const staying = data.sessions.map((s) => prevById.get(s.id)).filter(Boolean);
+          const usedRooms = new Set(staying.map((s) => s.roomIdx));
+          const usedPokemon = new Set(staying.map((s) => s.pokemon));
 
-          // Keep existing spawn positions for sessions that haven't changed
-          const prevById = Object.fromEntries(sessions.map(s => [s.id, s]));
-
-          sessions = data.sessions.map((s, i) => {
-            const prev = prevById[s.id];
-            const roomIdx = prev ? prev.roomIdx : i % shuffledRooms.length;
-            const room = shuffledRooms[roomIdx];
-            const spawnX = randIn(room.minX, room.maxX);
-            const spawnY = randIn(room.minY, room.maxY);
-            return {
-              ...s,
-              cx: prev ? prev.cx : spawnX,
-              cy: prev ? prev.cy : spawnY,
-              targetX: prev ? prev.targetX : spawnX,
-              targetY: prev ? prev.targetY : spawnY,
-              idleFrames: prev ? prev.idleFrames : 0,
-              roomIdx,
-              pokemon: prev ? prev.pokemon : shuffledPokemon[i % shuffledPokemon.length],
-            };
+          sessions = data.sessions.slice(0, ROOMS.length).map((s) => {
+            const prev = prevById.get(s.id);
+            if (prev) return { ...prev, ...s };
+            const roomIdx = ROOMS.findIndex((_, i) => !usedRooms.has(i));
+            const pokemon = shuffledPokemon.find((p) => !usedPokemon.has(p));
+            usedRooms.add(roomIdx);
+            usedPokemon.add(pokemon);
+            const room = ROOMS[roomIdx];
+            const cx = randIn(room.minX, room.maxX);
+            const cy = randIn(room.minY, room.maxY);
+            return { ...s, cx, cy, targetX: cx, targetY: cy, idleFrames: 0, roomIdx, pokemon };
           });
+          showNotice(sessions.length === 0 ? 'NO ACTIVE SESSIONS' : '');
         } catch {
-          document.getElementById('no-data-msg').style.display = 'flex';
+          showNotice('WAITING FOR NANOCLAW');
         }
+      }
+
+      function showNotice(text) {
+        document.getElementById('no-data-text').textContent = text;
+        document.getElementById('no-data-msg').style.display = text ? 'flex' : 'none';
       }
 
       // ── Logs ─────────────────────────────────────────────────
@@ -379,7 +425,7 @@ export function pokemonOfficePage(): string {
       await loadLogs();
       loop();
 
-      setInterval(loadData, 60000);
+      setInterval(loadData, 10000);
       setInterval(loadLogs,  5000);
       setInterval(() => {
         document.getElementById('hdr-time').textContent =

@@ -276,12 +276,10 @@ export function tracesPage(): string {
     list.innerHTML = filtered.map((s) => {
       const isSelected = s.sessionId === selectedSessionId;
       const totalTok = s.inputTokens + s.outputTokens;
-      const channelBadge = s.channelType ? badge(s.channelType, 'green') : '';
-      const channelLabel = s.channelName ? \`<span style="font-size:12px;color:#aaa;"># \${esc(s.channelName)}</span>\` : '';
       return \`<div class="session-card\${isSelected ? ' selected' : ''}"
            onclick="selectSession('\${esc(s.agentGroupId)}', '\${esc(s.sessionId)}')">
-        <div class="sg" style="display:flex;align-items:center;gap:6px;">\${channelBadge}\${channelLabel || esc(s.agentGroupName || s.agentGroupId)}</div>
-        <div class="sid">\${esc(s.sessionId.slice(0, 8))}…</div>
+        <div class="sg" style="display:flex;align-items:center;gap:6px;">\${s.kind ? kindBadge(s.kind) : ''}<span style="overflow:hidden;text-overflow:ellipsis;">\${esc(s.label || s.sessionId.slice(0, 8))}</span></div>
+        <div class="sid">\${esc(s.agentGroupName)} · \${esc(s.sessionId.slice(0, 8))}</div>
         <div class="smeta">
           \${badge(s.turnCount + ' turns', 'blue')}
           \${badge(formatNum(totalTok) + ' tok', 'gray')}
@@ -441,8 +439,8 @@ export function tracesPage(): string {
       </div>\`;
     } else if (sess) {
       header = \`<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-        \${sess.channelType ? badge(sess.channelType, 'green') : ''}
-        \${sess.channelName ? '<span style="font-size:14px;color:#ccc;"># ' + esc(sess.channelName) + '</span>' : ''}
+        \${sess.kind ? kindBadge(sess.kind) : ''}
+        <span style="font-size:14px;color:#ccc;">\${esc(sess.label || sess.sessionId)}</span>
         <span style="font-size:13px;color:#555;">\${allTurns.length} API calls · \${esc(sess.agentGroupName || sess.agentGroupId)}</span>
       </div>\`;
     }
@@ -533,7 +531,7 @@ export function tracesPage(): string {
     // Meta row
     html += \`<div class="turn-meta">
       \${turn.requestId ? '<span>req: <code>' + esc(turn.requestId) + '</code></span>' : ''}
-      \${turn.durationMs != null ? '<span>' + fmtDur(turn.durationMs) + ' since prev</span>' : ''}
+      \${turn.durationMs != null ? '<span>' + 'took ' + fmtDur(turn.durationMs) + '</span>' : ''}
     </div>\`;
 
     // Token grid — with plain-English labels
@@ -564,7 +562,7 @@ export function tracesPage(): string {
     if (turn.triggerText) {
       html += '<div class="dtitle">&#8627; Input (what triggered this call)</div>';
       html += \`<pre class="code-block">\${esc(turn.triggerText)}</pre>\`;
-    } else if (!turn.toolCalls || turn.toolCalls.length === 0) {
+    } else {
       html += \`<div style="font-size:12px;color:#555;margin-bottom:10px;">&#8627; Triggered by tool results from previous turn</div>\`;
     }
 

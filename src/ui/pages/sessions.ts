@@ -11,26 +11,22 @@ export function sessionsPage(): string {
           api('/api/sessions'),
           api('/api/context'),
         ]);
-        // Build context lookup by agentGroupId
+        // Per session when the dashboard can read transcripts; otherwise only known per agent group
         const ctxMap = {};
         for (const c of (ctxData.sessions || [])) {
-          ctxMap[c.agentGroupId] = c;
+          ctxMap[c.nanoclawSessionId || c.agentGroupId] = c;
         }
         if (sessions.length === 0) {
           document.getElementById('content').innerHTML = '<div class="loading">No sessions</div>';
           return;
         }
 
-        let html = '<table><tr><th>Agent Group</th><th>Channel</th><th>Destination</th><th>Status</th><th>Container</th><th>Context</th><th>Last Active</th><th></th></tr>';
+        let html = '<table><tr><th>Agent</th><th>Type</th><th>Session</th><th>Status</th><th>Container</th><th>Context</th><th>Last Active</th><th></th></tr>';
         for (const s of sessions) {
           const statusBadge = s.status === 'active' ? badge('active', 'green') : badge(s.status, 'gray');
-          const containerBadge = s.container_status === 'running' ? badge('running', 'green') :
-            s.container_status === 'idle' ? badge('idle', 'yellow') : badge(s.container_status, 'gray');
-          const channel = s.channel_type ? badge(s.channel_type, 'blue') : '<span style="color:#666">-</span>';
-          const dest = s.messaging_group_name || friendlyId(s.channel_type, s.platform_id) || '-';
 
           // Context window mini bar
-          const ctx = ctxMap[s.agent_group_id];
+          const ctx = ctxMap[s.id] || ctxMap[s.agent_group_id];
           let ctxCell = '<span style="color:#555">-</span>';
           if (ctx) {
             const pct = ctx.usagePercent;
@@ -42,11 +38,11 @@ export function sessionsPage(): string {
           }
 
           html += '<tr>' +
-            '<td><a href="/dashboard/agent-groups?id=' + esc(s.agent_group_id) + '">' + esc(s.agent_group_name || s.agent_group_folder || '?') + '</a></td>' +
-            '<td>' + channel + '</td>' +
-            '<td>' + esc(dest) + '</td>' +
+            '<td><a href="/dashboard/agent-groups?id=' + esc(s.agent_group_id) + '">' + esc(s.agent_label) + '</a></td>' +
+            '<td>' + kindBadge(s.kind) + '</td>' +
+            '<td title="' + esc(s.id) + '">' + esc(s.label) + '</td>' +
             '<td>' + statusBadge + '</td>' +
-            '<td>' + containerBadge + '</td>' +
+            '<td>' + containerBadge(s.container_status) + '</td>' +
             '<td>' + ctxCell + '</td>' +
             '<td>' + timeAgo(s.last_active) + '</td>' +
             '<td><a href="/dashboard/messages?agentGroupId=' + esc(s.agent_group_id) + '&sessionId=' + esc(s.id) + '">messages</a></td>' +

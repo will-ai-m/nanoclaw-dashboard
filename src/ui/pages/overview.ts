@@ -30,7 +30,7 @@ export function overviewPage(): string {
         // Cards
         document.getElementById('cards').innerHTML = [
           cardHtml('Agent Groups', data.agentGroups.total),
-          cardHtml('Active Sessions', data.sessions.active, data.sessions.running + ' running'),
+          cardHtml('Active Sessions', data.sessions.active, data.sessions.running + ' running, ' + data.sessions.tasks + ' scheduled tasks'),
           cardHtml('Live Channels', data.channels.live.length, data.channels.live.join(', ') || 'none'),
           cardHtml('Messaging Groups', data.channels.messagingGroups),
           cardHtml('Users', data.users.total, data.users.owners + ' owners, ' + data.users.globalAdmins + ' admins'),
@@ -91,18 +91,12 @@ export function overviewPage(): string {
             var cs = ctxSessions[ci];
             var pct = cs.usagePercent;
             var barColor = pct > 80 ? '#f87171' : pct > 50 ? '#facc15' : '#4ade80';
-            var groupName = '';
-            // try to find group name from overview data
-            for (var gi = 0; gi < (data.agentGroups.list || []).length; gi++) {
-              if (data.agentGroups.list[gi].id === cs.agentGroupId) {
-                groupName = data.agentGroups.list[gi].name;
-                break;
-              }
-            }
             ctxHtml += '<div class="detail-panel" style="margin-bottom:8px;padding:12px 16px">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
-              '<div><span style="font-weight:500;color:#fff">' + esc(groupName || cs.agentGroupId) + '</span> ' +
-              badge(cs.model, 'blue') + '</div>' +
+              '<div>' + (cs.label ? kindBadge(cs.kind) + ' ' : '') +
+              '<span style="font-weight:500;color:#fff">' + esc(cs.label || cs.agentGroupName || cs.agentGroupId) + '</span> ' +
+              (cs.label ? '<span style="font-size:12px;color:#888">' + esc(cs.agentGroupName) + '</span> ' : '') +
+              badge(cs.model, 'gray') + '</div>' +
               '<div style="font-size:12px;color:#888">' + formatNum(cs.contextTokens) + ' / ' + formatNum(cs.maxContext) + ' tokens' +
               ' <span style="color:' + barColor + ';font-weight:600">' + pct + '%</span></div></div>' +
               '<div style="background:#2a2a2a;border-radius:4px;height:8px;overflow:hidden">' +
@@ -125,7 +119,7 @@ export function overviewPage(): string {
           document.getElementById('chart').innerHTML =
             '<div style="display:flex;gap:12px;margin-bottom:10px;font-size:11px">' + badge('inbound', 'blue') + ' ' + badge('outbound', 'green') + '</div>' +
             buckets.map(function(b) {
-              var hour = b.hour.slice(11, 13) + ':00';
+              var hour = String(new Date(b.hour + ':00:00Z').getHours()).padStart(2, '0') + ':00';
               var inW = Math.max(2, (b.inbound / maxVal) * 300);
               var outW = Math.max(2, (b.outbound / maxVal) * 300);
               return '<div class="chart-bar-row">' +
@@ -155,11 +149,6 @@ export function overviewPage(): string {
     function cardHtml(label, value, sub) {
       return '<div class="card"><div class="label">' + esc(label) + '</div><div class="value">' + esc(String(value)) + '</div>' +
         (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>';
-    }
-    function formatUptime(s) {
-      var h = Math.floor(s / 3600);
-      var m = Math.floor((s % 3600) / 60);
-      return h + 'h ' + m + 'm';
     }
     </script>
   `);
