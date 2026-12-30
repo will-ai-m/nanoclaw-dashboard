@@ -80,7 +80,7 @@ export function startDashboard(config: DashboardConfig = {}): void {
     }
   });
 
-  server.listen(port, '0.0.0.0', () => {
+  server.listen(port, '127.0.0.1', () => {
     console.log(`[dashboard] Started on http://localhost:${port}/dashboard`);
   });
 }
