@@ -42,6 +42,7 @@ startDashboard({ port: 3100, secret: 'my-secret', dataDir: '/path/to/nanoclaw/da
 
 `dataDir` (CLI: `DASHBOARD_DATA_DIR`) points at NanoClaw's `data/` folder. It is optional; the dashboard only reads transcripts and heartbeat files there, never the databases. With it you also get:
 
+- **Mission Control** and the **3D Office**, which follow agents live from their transcripts
 - **Traces**, including subagents
 - token usage counted once per API call, and context use per session
 - live container state: a session counts as running only while its heartbeat is fresh, so rows left at `running` by a host restart show as stopped
@@ -58,6 +59,7 @@ Use the `/add-dashboard` skill in your NanoClaw installation:
 ## Pages
 
 - **Overview** — agent groups, sessions, channels, token usage, context windows, activity chart
+- **Mission Control** — what every agent is doing right now in plain words, who needs you, a timeline per agent, and what got done; click an agent for its runs step by step (requires `dataDir`)
 - **Agent Groups** — detail with sessions, wirings, destinations, members
 - **Sessions** — chat and scheduled-task sessions: status, container state, context window usage
 - **Channels** — live/offline status, messaging groups, sender policies
@@ -65,7 +67,10 @@ Use the `/add-dashboard` skill in your NanoClaw installation:
 - **Users** — privilege hierarchy (owner → admin → member), group memberships
 - **Logs** — real-time log viewer (requires log push or SSE source)
 - **Pokemon Office** — the ten most recent sessions as Pokemon at work: walking while the agent works, asleep once its container stops
+- **3D Office** — the same agents as Mission Control in a 3D Pokemon Center: at a desk while working, at the front counter when they need you, in the lounge when awake, in the nap room when asleep (requires `dataDir`)
 - **Traces** — every API call of a session, with its trigger, tool calls and subagents (requires `dataDir`)
+
+Pokemon sprites load from PokeAPI's GitHub repository and the 3D Office loads three.js from jsDelivr, so the viewer's browser needs internet access for those.
 
 ## API
 
@@ -81,6 +86,8 @@ Use the `/add-dashboard` skill in your NanoClaw installation:
 | `/api/context` | GET | Context window usage |
 | `/api/activity` | GET | Message activity (24h) |
 | `/api/pokemon-office` | GET | Sessions shown in the Pokemon Office |
+| `/api/mission?hours=24` | GET | Every agent's current state, plus its runs over the last 1–168 hours |
+| `/api/mission/:sessionId` | GET | One agent's runs, step by step |
 | `/api/traces` | GET | Transcripts, newest first |
 | `/api/traces/:agentGroupId/:sessionId` | GET | API calls of one transcript (`/subagents` lists its subagents) |
 | `/api/status` | GET | Health check |

@@ -8,8 +8,11 @@ import { fileURLToPath } from 'url';
 import { dirname, join, resolve } from 'path';
 
 import { getSnapshot, getLastUpdated, getLogBuffer } from './store.js';
+import { viewAgentDetail, viewMission } from './mission.js';
 import { listTraceSessions, parseSession, listSubagents, parseSubagent } from './traces.js';
 import { agentLabels, getMessages, transcriptOwner, viewContext, viewOffice, viewSessions, viewTokens } from './view.js';
+import { missionPage } from './ui/pages/mission.js';
+import { office3dPage } from './ui/pages/office-3d.js';
 import { overviewPage } from './ui/pages/overview.js';
 import { agentGroupsPage } from './ui/pages/agent-groups.js';
 import { sessionsPage } from './ui/pages/sessions.js';
@@ -26,7 +29,12 @@ export function setDataDir(dir: string): void {
   dataDirPath = dir;
 }
 
-const SPRITES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'sprites');
+const MISSION_MAX_HOURS = 7 * 24;
+
+const PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const SPRITES_DIR = join(PUBLIC_DIR, 'sprites');
+const ASSETS_DIR = join(PUBLIC_DIR, 'assets');
+const ASSET_TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
 
 function json(res: http.ServerResponse, data: unknown, status = 200): void {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -61,6 +69,21 @@ export async function dispatch(
         return;
       }
     }
+  }
+
+  // --- Page scripts and styles ---
+  const asset = method === 'GET' ? /^\/assets\/([\w-]+\.(js|css))$/.exec(path) : null;
+  if (asset) {
+    try {
+      const buf = readFileSync(join(ASSETS_DIR, asset[1]));
+      // Revalidate, so an updated dashboard never runs an old script against a new API.
+      res.writeHead(200, { 'Content-Type': ASSET_TYPES[asset[2]], 'Cache-Control': 'no-cache' });
+      res.end(buf);
+    } catch {
+      res.writeHead(404);
+      res.end();
+    }
+    return;
   }
 
   // --- API routes ---
@@ -235,6 +258,21 @@ export async function dispatch(
     return json(res, { error: 'Not found' }, 404);
   }
 
+  if (method === 'GET' && (path === '/api/mission' || path.startsWith('/api/mission/'))) {
+    if (!dataDirPath) return json(res, { error: 'Mission Control not configured (dataDir not set)' }, 503);
+    if (!s) return json(res, { error: 'No data yet' }, 503);
+
+    if (path === '/api/mission') {
+      const hours = Number(params.get('hours') ?? 24);
+      if (!(hours > 0 && hours <= MISSION_MAX_HOURS)) return json(res, { error: 'Invalid hours' }, 400);
+      return json(res, viewMission(s, dataDirPath, hours));
+    }
+
+    const detail = viewAgentDetail(s, dataDirPath, path.slice('/api/mission/'.length));
+    if (!detail) return json(res, { error: 'Not found' }, 404);
+    return json(res, detail);
+  }
+
   if (method === 'GET' && path === '/api/pokemon-office') {
     if (!s) return json(res, { error: 'No data yet' }, 503);
     return json(res, viewOffice(s, dataDirPath));
@@ -243,6 +281,8 @@ export async function dispatch(
   // --- HTML pages ---
   if (method === 'GET') {
     if (path === '/dashboard') return html(res, overviewPage());
+    if (path === '/dashboard/mission') return html(res, missionPage());
+    if (path === '/dashboard/office-3d') return html(res, office3dPage());
     if (path.startsWith('/dashboard/agent-groups')) return html(res, agentGroupsPage());
     if (path === '/dashboard/sessions') return html(res, sessionsPage());
     if (path === '/dashboard/channels') return html(res, channelsPage());

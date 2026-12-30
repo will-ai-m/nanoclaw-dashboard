@@ -6,6 +6,7 @@ import { getDashboardSecret } from '../server.js';
 
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Overview', icon: '&#9632;' },
+  { href: '/dashboard/mission', label: 'Mission Control', icon: '&#9670;' },
   { href: '/dashboard/agent-groups', label: 'Agent Groups', icon: '&#9654;' },
   { href: '/dashboard/sessions', label: 'Sessions', icon: '&#8635;' },
   { href: '/dashboard/channels', label: 'Channels', icon: '&#8644;' },
@@ -13,6 +14,7 @@ const NAV_ITEMS = [
   { href: '/dashboard/users', label: 'Users', icon: '&#9679;' },
   { href: '/dashboard/logs', label: 'Logs', icon: '&#9776;' },
   { href: '/dashboard/pokemon', label: 'Pokemon Office', icon: '&#9679;' },
+  { href: '/dashboard/office-3d', label: '3D Office', icon: '&#9724;' },
   { href: '/dashboard/traces', label: 'Traces', icon: '&#9650;' },
 ];
 

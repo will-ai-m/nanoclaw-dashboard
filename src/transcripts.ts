@@ -9,6 +9,8 @@
 import { closeSync, openSync, readSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 
+import { trackEntry, unescapeXml, type Run, type TranscriptEntry } from './runs.js';
+
 export interface Usage {
   inputTokens: number;
   outputTokens: number;
@@ -48,6 +50,8 @@ export interface Transcript {
    * entries can carry partial counts, so the last entry wins.
    */
   calls: Map<string, ApiCall>;
+  /** Oldest first. A subagent has one. */
+  runs: Run[];
 }
 
 interface CacheEntry {
@@ -118,10 +122,6 @@ export function readLines(file: string, start: number, onLine: (line: string) =>
   }
 }
 
-function unescapeXml(s: string): string {
-  return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-}
-
 /** Triggers in a prompt built by NanoClaw's formatter (`<message from=…>`, `<task …>`). */
 export function parseTriggers(prompt: string): Trigger[] {
   const found: { at: number; trigger: Trigger }[] = [];
@@ -137,20 +137,29 @@ export function parseTriggers(prompt: string): Trigger[] {
 
 function indexLine(entry: CacheEntry, line: string): void {
   // Most of a transcript's bytes are tool results and request blobs; skip them unparsed.
-  if (!line.includes('"type":"assistant"') && !line.includes('"type":"user"') && !line.includes('"type":"queue-operation"')) return;
+  if (
+    !line.includes('"type":"assistant"') &&
+    !line.includes('"type":"user"') &&
+    !line.includes('"type":"queue-operation"') &&
+    !line.includes('"type":"queued_command"')
+  ) return;
 
-  let e: {
-    type?: string;
+  let e: TranscriptEntry & {
     uuid?: string;
-    timestamp?: string;
     operation?: string;
     content?: unknown;
-    message?: { id?: string; model?: string; usage?: RawUsage };
+    message?: { id?: string; usage?: RawUsage };
   };
   try { e = JSON.parse(line); } catch { return; }
-  if (e.type !== 'assistant' && e.type !== 'user' && e.type !== 'queue-operation') return;
 
   const t = entry.transcript;
+  if (e.type === 'attachment') {
+    if (e.attachment?.type === 'queued_command') trackEntry(t.runs, e, t.subagentId !== null);
+    return;
+  }
+  if (e.type !== 'assistant' && e.type !== 'user' && e.type !== 'queue-operation') return;
+  trackEntry(t.runs, e, t.subagentId !== null);
+
   if (e.timestamp) {
     if (!t.startTime) t.startTime = e.timestamp;
     t.endTime = e.timestamp;
@@ -186,7 +195,7 @@ function refresh(file: string, agentGroupId: string, sessionId: string, subagent
         ino: st.ino,
         offset: 0,
         triggerKeys: new Set(),
-        transcript: { agentGroupId, sessionId, subagentId, startTime: '', endTime: '', triggers: [], calls: new Map() },
+        transcript: { agentGroupId, sessionId, subagentId, startTime: '', endTime: '', triggers: [], calls: new Map(), runs: [] },
       };
       cache.set(file, entry);
     }

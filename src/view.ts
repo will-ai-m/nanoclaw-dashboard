@@ -251,7 +251,7 @@ const OFFICE_ROOMS = 10;
 const STATUS_ORDER: Record<string, number> = { running: 0, idle: 1 };
 
 /** Markdown reads as noise in a two-line speech bubble. */
-function plainText(text: string): string {
+export function plainText(text: string): string {
   return text
     .replace(/```\w*/g, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
