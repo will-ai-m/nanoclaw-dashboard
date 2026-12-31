@@ -16,7 +16,22 @@ try {
   throw err;
 }
 
-const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/**
+ * Frozen, the office is a photograph: nothing moves by itself, and a frame is
+ * drawn only when an agent has news or you move the camera. Saves most of the energy.
+ */
+const FROZEN = 'o3-frozen';
+let frozen = localStorage.getItem(FROZEN) ? localStorage.getItem(FROZEN) === 'yes' : matchMedia('(prefers-reduced-motion: reduce)').matches;
+let framesLeft = 0;
+let ready = false; // everything is built and may be drawn
+let request = 0; // the next frame, if one is coming
+/** Something changed: draw it. */
+function wake() {
+  framesLeft = 2;
+  if (!ready || request) return;
+  last = performance.now() / 1000;
+  request = requestAnimationFrame(draw);
+}
 
 // ---- Floor plan (1 unit ≈ 1 m; +z is towards the camera) ----
 
@@ -27,7 +42,10 @@ const AISLE_Z = 3.4;
 const grid = (xs, zs) => zs.flatMap((z) => xs.map((x) => ({ x, z })));
 
 const DESKS = grid([-12.4, -8.7, -5, -1.3], [-6, -2.9, 0.2]);
-const BEDS = grid([5.9, 8.3, 10.7, 13.1], [-6.7, -4.1, -1.5]);
+// Every other bed first, so neighbours' names have room.
+const BEDS = grid([5.9, 8.3, 10.7, 13.1], [-7.3, -5.35, -3.4, -1.45])
+  .map((bed, i) => ({ ...bed, second: (i + Math.floor(i / 4)) % 2 }))
+  .sort((a, b) => a.second - b.second);
 const COUNTER = [-4.5, -7.1, -1.9, -9.7, 0.7, -12.3].map((x) => ({ x, z: 6.9 }));
 const LOUNGE = [{ x: 6.4, z: 6.6 }, { x: 8.6, z: 7.1 }, { x: 10.8, z: 6.7 }, { x: 5.6, z: 4.6 }, { x: 12.6, z: 7.2 }, { x: 12.9, z: 4.7 }];
 
@@ -93,6 +111,7 @@ controls.addEventListener('start', () => { moved = true; });
 new ResizeObserver(() => {
   resize();
   if (!moved) resetView();
+  wake();
 }).observe(stage);
 $('o3-reset').addEventListener('click', resetView);
 
@@ -488,6 +507,7 @@ class Actor {
       this.height = sheet.h * scale;
       this.width = sheet.w * scale;
       this.mesh.visible = true;
+      wake();
     }, () => { /* No sprite: the name tag still marks the spot. */ });
   }
 
@@ -496,7 +516,7 @@ class Actor {
     this.pop = Math.min(1, this.pop + dt * 4);
     if (!this.sheet) return;
     const { cols, rows, ends, total } = this.sheet;
-    this.clock += dt * (REDUCED_MOTION ? 0 : pace);
+    this.clock += dt * (frozen ? 0 : pace);
     const t = pace ? this.clock % total : 0;
     const frame = Math.max(0, ends.findIndex((e) => t < e));
     this.mesh.material.map.offset.set((frame % cols) / cols, 1 - (Math.floor(frame / cols) + 1) / rows);
@@ -536,9 +556,9 @@ function bubbleText(attention) {
 }
 
 class Resident {
-  constructor(agent, desk) {
+  constructor(agent, place) {
     this.id = agent.id;
-    this.desk = desk;
+    this.place = place; // which bed is its own, and which desk it likes best
     this.actor = new Actor(agent.pokemon.id);
     this.actor.mesh.userData.agentId = agent.id;
     this.path = [];
@@ -562,15 +582,18 @@ class Resident {
     const from = this.spot;
     this.spot = spot;
     const to = { x: spot.x, z: spot.z };
-    if (!from || REDUCED_MOTION) {
-      this.position.set(to.x, 0, to.z);
-      this.path = [];
-      return;
-    }
+    if (!from || frozen) return this.arrive();
     if (from.zone === 'lounge' && spot.zone === 'lounge') { this.path = [to]; return; }
     // Changing its mind halfway: head for the aisle from where it is.
     const start = this.path.length ? [{ x: AISLE_X, z: this.position.z }] : exitOf(from);
     this.path = [...start, ...exitOf(spot).reverse(), to];
+  }
+
+  /** Is there at once, without walking. */
+  arrive() {
+    this.position.set(this.spot.x, 0, this.spot.z);
+    this.path = [];
+    this.actor.flip = 1;
   }
 
   update(agent) {
@@ -622,24 +645,21 @@ class Resident {
     }
     const zone = this.spot.zone;
     const asleep = zone === 'bed' && !walking;
-    const hop = walking ? Math.abs(Math.sin(now * 11)) * 0.16 : zone === 'counter' && !REDUCED_MOTION ? Math.max(0, Math.sin(now * 5)) * 0.14 : 0;
+    const hop = walking ? Math.abs(Math.sin(now * 11)) * 0.16 : zone === 'counter' && !frozen ? Math.max(0, Math.sin(now * 5)) * 0.14 : 0;
     position.y = (asleep ? 0.24 : 0.02) + hop;
     actor.mesh.material.color.lerp(asleep ? DROWSY : AWAKE, Math.min(1, dt * 5));
-    actor.animate(dt, asleep ? 0 : walking ? 1.6 : 1, asleep && !REDUCED_MOTION ? 0.95 + Math.sin(now * 1.6 + this.desk) * 0.03 : 1, asleep ? ASLEEP_SCALE : 1);
+    actor.animate(dt, asleep ? 0 : walking ? 1.6 : 1, asleep && !frozen ? 0.95 + Math.sin(now * 1.6 + this.place) * 0.03 : 1, asleep ? ASLEEP_SCALE : 1);
     for (const h of this.helpers.values()) {
       h.mesh.position.y = 0.02;
       h.animate(dt, 1, 1);
     }
 
-    const station = screens[this.desk];
-    const lit = zone === 'desk' && !walking;
-    station.screen.material = lit ? station.on : station.off;
-    station.glow.visible = lit;
+    this.typing = zone === 'desk' && !walking;
     this.zzz.hidden = !asleep;
     this.asleep = asleep;
 
     // Someone awake with nothing to do wanders between spots in the lounge.
-    if (zone === 'lounge' && !walking && !REDUCED_MOTION && now > (this.wanderAt ?? (this.wanderAt = now + 6 + Math.random() * 10))) {
+    if (zone === 'lounge' && !walking && !frozen && now > (this.wanderAt ?? (this.wanderAt = now + 6 + Math.random() * 10))) {
       this.wanderAt = undefined;
       const spot = freeSpot('lounge', LOUNGE, this);
       if (spot) this.moveTo(spot);
@@ -647,7 +667,7 @@ class Resident {
   }
 
   /** Places the HTML labels over the sprite. */
-  place(project) {
+  placeLabels(project) {
     const feet = project(this.position.x, this.position.y, this.position.z);
     const height = this.actor.height * (this.asleep ? ASLEEP_SCALE : 1);
     const head = project(this.position.x, this.position.y + height * Math.cos(LEAN), this.position.z - height * Math.sin(LEAN));
@@ -662,8 +682,6 @@ class Resident {
     this.actor.remove();
     for (const h of this.helpers.values()) h.remove();
     for (const el of [this.tag, this.bubble, this.zzz]) el.remove();
-    screens[this.desk].screen.material = screens[this.desk].off;
-    screens[this.desk].glow.visible = false;
   }
 }
 
@@ -678,40 +696,49 @@ function freeSpot(zone, spots, self) {
 function assign(resident, agent) {
   const zone = resident.zoneFor(agent);
   if (resident.spot?.zone === zone) return;
-  // Desks and beds are personal, so each agent is always found in the same place.
-  if (zone === 'desk') return resident.moveTo({ ...deskSpot(DESKS[resident.desk]), zone, index: resident.desk });
-  if (zone === 'bed') return resident.moveTo({ ...BEDS[resident.desk], zone, index: resident.desk });
+  if (zone === 'desk') {
+    // Its usual desk, or any other one when somebody is working there.
+    const busy = new Set([...residents.values()].filter((r) => r !== resident && r.spot?.zone === 'desk').map((r) => r.desk));
+    const usual = resident.place % DESKS.length;
+    const other = DESKS.findIndex((_, i) => !busy.has(i));
+    resident.desk = busy.has(usual) && other >= 0 ? other : usual;
+    const { x, z } = deskSpot(DESKS[resident.desk]);
+    const squeeze = busy.has(resident.desk) ? 0.7 : 0; // every desk is taken
+    return resident.moveTo({ x: x + squeeze, z: z + squeeze, zone, index: resident.desk });
+  }
+  if (zone === 'bed') {
+    // Beds are personal. When there are more agents than beds, the rest curl up in between.
+    const { x, z } = BEDS[resident.place % BEDS.length];
+    const extra = Math.floor(resident.place / BEDS.length);
+    return resident.moveTo({ x: x + extra * 1.2, z: z + extra * 0.5, zone, index: resident.place });
+  }
   const spots = zone === 'counter' ? COUNTER : LOUNGE;
   // A full room: share a spot, slightly to the side.
   resident.moveTo(freeSpot(zone, spots, resident) ?? { x: spots[0].x + Math.random(), z: spots[0].z + 0.4, zone, index: -1 });
 }
 
 function applyAgents(agents) {
-  // The office seats twelve: whoever is busy or has been active most recently.
-  const seated = agents
-    .filter((a) => !AgentUI.isDormant(a))
-    .sort((a, b) => (b.status === 'working') - (a.status === 'working') || AgentUI.attentionOf(b).length - AgentUI.attentionOf(a).length || parseTime(b.lastActive || 0) - parseTime(a.lastActive || 0))
-    .slice(0, DESKS.length);
-  const ids = new Set(seated.map((a) => a.id));
+  const ids = new Set(agents.map((a) => a.id));
   for (const [id, r] of residents) if (!ids.has(id)) { r.remove(); residents.delete(id); }
 
-  // By label, so the seating plan does not depend on who arrived first.
-  for (const agent of seated.slice().sort((a, b) => a.label.localeCompare(b.label))) {
+  // By label, so nobody's bed depends on who arrived first.
+  for (const agent of agents.slice().sort((a, b) => a.label.localeCompare(b.label))) {
     let resident = residents.get(agent.id);
     if (!resident) {
-      const used = new Set([...residents.values()].map((r) => r.desk));
-      resident = new Resident(agent, DESKS.findIndex((_, i) => !used.has(i)));
+      const used = new Set([...residents.values()].map((r) => r.place));
+      let place = 0;
+      while (used.has(place)) place++;
+      resident = new Resident(agent, place);
       residents.set(agent.id, resident);
     }
-    resident.update(agent);
     assign(resident, agent);
+    resident.update(agent);
   }
 
   const count = (zone) => [...residents.values()].filter((r) => r.spot.zone === zone).length;
-  const away = agents.length - seated.length;
   AgentUI.setHtml($('o3-counts'),
     '<span class="st working">' + count('desk') + ' working</span><span class="st needs">' + count('counter') + ' waiting for you</span>' +
-    '<span class="st idle">' + count('lounge') + ' awake</span><span class="st asleep">' + count('bed') + ' asleep</span>' + (away ? '<span title="Quiet for over a week, or more than the office seats">+' + away + ' away</span>' : ''));
+    '<span class="st idle">' + count('lounge') + ' awake</span><span class="st asleep">' + count('bed') + ' asleep</span>');
 }
 
 // ---- Data ----
@@ -720,6 +747,7 @@ async function refresh() {
   try {
     const data = await api('/api/mission?hours=1');
     applyAgents(data.agents);
+    wake();
     notice.hidden = residents.size > 0;
     if (!residents.size) notice.textContent = 'Nobody has come to work yet.';
   } catch {
@@ -760,12 +788,12 @@ canvas.addEventListener('click', (e) => {
 const point = new THREE.Vector3();
 let last = 0;
 
-renderer.setAnimationLoop((ms) => {
+function draw(ms) {
   const now = ms / 1000;
-  const dt = Math.min(0.1, now - last);
+  const dt = frozen ? 1 : Math.min(0.1, now - last); // a whole second, so nothing is left half faded
   last = now;
   controls.update();
-  if (!REDUCED_MOTION) screens.scroll.offset.y -= dt * 0.12;
+  if (!frozen) screens.scroll.offset.y -= dt * 0.12;
   const { clientWidth: w, clientHeight: h } = stage;
   const project = (x, y, z) => {
     point.set(x, y, z).project(camera);
@@ -774,7 +802,39 @@ renderer.setAnimationLoop((ms) => {
   camera.updateMatrixWorld();
   for (const r of residents.values()) {
     r.step(dt, now);
-    r.place(project);
+    r.placeLabels(project);
   }
+  const inUse = new Set([...residents.values()].filter((r) => r.typing).map((r) => r.desk));
+  screens.forEach(({ screen, glow, on, off }, i) => {
+    screen.material = inUse.has(i) ? on : off;
+    glow.visible = inUse.has(i);
+  });
   renderer.render(scene, camera);
+  request = frozen && --framesLeft <= 0 ? 0 : requestAnimationFrame(draw);
+}
+
+// ---- Freezing ----
+
+const freezeButton = document.createElement('button');
+freezeButton.className = 'btn quiet';
+$('o3-reset').before(freezeButton);
+
+function setFrozen(on) {
+  frozen = on;
+  stage.parentElement.classList.toggle('frozen', on);
+  freezeButton.textContent = on ? 'Unfreeze' : 'Freeze';
+  freezeButton.title = on ? 'Bring the office back to life.' : 'Stop all movement to save energy. Agents still turn up in the right place.';
+  // No stopping halfway: whoever was on the way arrives.
+  if (on) for (const r of residents.values()) r.arrive();
+  wake();
+}
+freezeButton.addEventListener('click', () => {
+  setFrozen(!frozen);
+  localStorage.setItem(FROZEN, frozen ? 'yes' : 'no');
 });
+ready = true;
+setFrozen(frozen);
+
+controls.addEventListener('change', wake);
+canvas.addEventListener('webglcontextrestored', wake);
+document.addEventListener('visibilitychange', wake);

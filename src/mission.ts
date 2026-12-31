@@ -7,7 +7,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 import type { DashboardSnapshot } from './types.js';
-import type { Ask, Run, Step } from './runs.js';
+import type { Ask, Run, Step, StepKind } from './runs.js';
 import { loadTranscripts, transcriptsDir, type Transcript } from './transcripts.js';
 import { getMessages, parseTime, plainText, transcriptOwner, viewContext, viewSessions, type SessionView } from './view.js';
 
@@ -66,6 +66,10 @@ export interface AgentView {
     activitySince: string;
     /** For one-liners: the step in progress or, between steps, the last one. */
     latest: string;
+    /** What sort of step `latest` is; null before the first one. */
+    latestKind: StepKind | null;
+    /** The last step failed and nothing has followed it yet. */
+    stumbled: boolean;
     /** Latest finished steps, newest first. Helpers are listed separately. */
     trail: Step[];
     helpers: HelperView[];
@@ -154,10 +158,17 @@ function metaOf(dataDir: string, t: Transcript): { description?: string; toolUse
 }
 
 /** The step it is on. Between steps the model is thinking, and `latest` says what about. */
-function activityOf(run: Run): { text: string; since: string; latest: string } {
+function activityOf(run: Run): { text: string; since: string; latest: string; kind: StepKind | null; stumbled: boolean } {
   const open = run.steps.findLast((s) => s.endedAt === null);
-  if (open) return { text: open.title, since: open.startedAt, latest: open.title };
-  return { text: 'Thinking', since: run.lastEventAt, latest: run.steps[run.steps.length - 1]?.title ?? 'Getting started' };
+  if (open) return { text: open.title, since: open.startedAt, latest: open.title, kind: open.kind, stumbled: false };
+  const last = run.steps[run.steps.length - 1] as Step | undefined;
+  return {
+    text: 'Thinking',
+    since: run.lastEventAt,
+    latest: last?.title ?? 'Getting started',
+    kind: last?.kind ?? null,
+    stumbled: last?.failed ?? false,
+  };
 }
 
 // ---- One session's runs ----
@@ -391,6 +402,8 @@ function viewAgents(s: DashboardSnapshot, dataDir: string, all: SessionRuns[]): 
         activity: waiting ?? activity.text,
         activitySince: activity.since,
         latest: waiting ?? activity.latest,
+        latestKind: waiting ? 'helper' : activity.kind,
+        stumbled: !waiting && activity.stumbled,
         trail: latest.run.steps.filter((x) => x.endedAt !== null && x.kind !== 'helper').slice(-TRAIL_STEPS).reverse(),
         helpers,
       };

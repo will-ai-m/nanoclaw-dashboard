@@ -13,6 +13,7 @@ import { listTraceSessions, parseSession, listSubagents, parseSubagent } from '.
 import { agentLabels, getMessages, transcriptOwner, viewContext, viewOffice, viewSessions, viewTokens } from './view.js';
 import { missionPage } from './ui/pages/mission.js';
 import { office3dPage } from './ui/pages/office-3d.js';
+import { hogwartsPage } from './ui/pages/hogwarts.js';
 import { overviewPage } from './ui/pages/overview.js';
 import { agentGroupsPage } from './ui/pages/agent-groups.js';
 import { sessionsPage } from './ui/pages/sessions.js';
@@ -283,6 +284,7 @@ export async function dispatch(
     if (path === '/dashboard') return html(res, overviewPage());
     if (path === '/dashboard/mission') return html(res, missionPage());
     if (path === '/dashboard/office-3d') return html(res, office3dPage());
+    if (path === '/dashboard/hogwarts') return html(res, hogwartsPage());
     if (path.startsWith('/dashboard/agent-groups')) return html(res, agentGroupsPage());
     if (path === '/dashboard/sessions') return html(res, sessionsPage());
     if (path === '/dashboard/channels') return html(res, channelsPage());

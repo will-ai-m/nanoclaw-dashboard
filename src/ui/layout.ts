@@ -15,6 +15,7 @@ const NAV_ITEMS = [
   { href: '/dashboard/logs', label: 'Logs', icon: '&#9776;' },
   { href: '/dashboard/pokemon', label: 'Pokemon Office', icon: '&#9679;' },
   { href: '/dashboard/office-3d', label: '3D Office', icon: '&#9724;' },
+  { href: '/dashboard/hogwarts', label: 'Hogwarts', icon: '&#9889;&#65038;' },
   { href: '/dashboard/traces', label: 'Traces', icon: '&#9650;' },
 ];
 

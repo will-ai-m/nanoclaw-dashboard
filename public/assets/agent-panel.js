@@ -1,6 +1,6 @@
 /**
- * Shared by Mission Control and the 3D office: sprites, status and time
- * helpers, and the side panel that shows one agent's runs step by step.
+ * Shared by Mission Control, the 3D office and Hogwarts: who plays each agent,
+ * status and time helpers, and the side panel that shows one agent's runs step by step.
  * Uses api(), esc() and friends from the page layout.
  */
 const SPRITES = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
@@ -8,7 +8,92 @@ const HELPER_POKEMON = 132; // Ditto: a helper is a copy of the agent
 const DORMANT_MS = 7 * 86400000;
 
 const AgentUI = (() => {
-  // ---- Sprites ----
+  // ---- Cast ----
+
+  const CASTS = { pokemon: 'Pokémon', hogwarts: 'Hogwarts' };
+  // A page set in one world names it; elsewhere it is the viewer's choice.
+  let cast = document.querySelector('[data-cast]')?.dataset.cast ?? localStorage.getItem('mc-cast');
+  setCast(cast);
+
+  /** Pages redraw themselves after this. */
+  function setCast(next) {
+    cast = next === 'hogwarts' ? next : 'pokemon';
+    document.documentElement.dataset.theme = cast;
+  }
+
+  // Everyone who can play an agent at Hogwarts: name, house, and what they go by
+  // if it isn't their first name. Dumbledore keeps to his office.
+  const WIZARDS = {
+    harry: ['Harry Potter', 'gryffindor'], hermione: ['Hermione Granger', 'gryffindor'], ron: ['Ron Weasley', 'gryffindor'],
+    ginny: ['Ginny Weasley', 'gryffindor'], fred: ['Fred Weasley', 'gryffindor'], george: ['George Weasley', 'gryffindor'],
+    neville: ['Neville Longbottom', 'gryffindor'], sirius: ['Sirius Black', 'gryffindor'], lupin: ['Remus Lupin', 'gryffindor', 'Lupin'],
+    mcgonagall: ['Minerva McGonagall', 'gryffindor', 'McGonagall'], molly: ['Molly Weasley', 'gryffindor'], arthur: ['Arthur Weasley', 'gryffindor'],
+    snape: ['Severus Snape', 'slytherin', 'Snape'], draco: ['Draco Malfoy', 'slytherin'],
+    luna: ['Luna Lovegood', 'ravenclaw'], cho: ['Cho Chang', 'ravenclaw'], flitwick: ['Filius Flitwick', 'ravenclaw', 'Flitwick'],
+    kingsley: ['Kingsley Shacklebolt', 'ravenclaw'],
+    tonks: ['Nymphadora Tonks', 'hufflepuff', 'Tonks'],
+  };
+
+  // Who plays whom is drawn at random each time the castle page opens. The
+  // draw is remembered, so Mission Control shows the same faces as the castle.
+  let draws = JSON.parse(localStorage.getItem('hw-cast') || '{}');
+  function recast() { draws = {}; }
+
+  /** The agent's character; one nobody else has, as long as there are any left. */
+  function wizardOf(agent) {
+    let id = draws[agent.id];
+    if (!WIZARDS[id]) {
+      const uses = Object.fromEntries(Object.keys(WIZARDS).map((w) => [w, 0]));
+      for (const w of Object.values(draws)) if (w in uses) uses[w]++; // an older draw may hold somebody who no longer plays
+      const fewest = Math.min(...Object.values(uses));
+      const free = Object.keys(WIZARDS).filter((w) => uses[w] === fewest);
+      id = draws[agent.id] = free[Math.floor(Math.random() * free.length)];
+      localStorage.setItem('hw-cast', JSON.stringify(draws));
+    }
+    return { id, ...character(id) };
+  }
+
+  function character(id) {
+    const [name, house, short = name.split(' ')[0]] = WIZARDS[id];
+    return { name, house, short };
+  }
+
+  function avatar(agent, size, state) {
+    if (cast === 'hogwarts') {
+      const { id, name, house } = wizardOf(agent);
+      return portrait(id, name, size, state, house);
+    }
+    return sprite(agent.pokemon.id, agent.pokemon.name, size, state);
+  }
+
+  function helperAvatar(size, state) {
+    return cast === 'hogwarts' ? portrait('elf', 'Helper', size, state, '') : sprite(HELPER_POKEMON, 'Helper', size, state);
+  }
+
+  /** "Pikachu" or "Harry Potter, Gryffindor" */
+  function characterOf(agent) {
+    if (cast !== 'hogwarts') return agent.pokemon.name;
+    const { name, house } = wizardOf(agent);
+    return name + ', ' + house[0].toUpperCase() + house.slice(1);
+  }
+
+  // Portraits are drawn on this computer the first time one is needed.
+  const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+  const portraits = new Map();
+  let studio = null;
+
+  function portrait(id, name, size, state, house) {
+    if (!portraits.has(id)) {
+      portraits.set(id, BLANK);
+      studio ??= import('/assets/hogwarts-portraits.js');
+      studio.then((m) => {
+        portraits.set(id, m.portraitUrl(id));
+        for (const img of document.querySelectorAll('img[data-wizard="' + id + '"]')) img.src = portraits.get(id);
+      }).catch(() => { /* without the 3D library a colored disc remains */ });
+    }
+    return '<img class="pk wz ' + house + ' ' + state + '" data-wizard="' + id + '" src="' + portraits.get(id) + '" width="' + size +
+      '" height="' + size + '" alt="' + esc(name) + '" title="' + esc(name) + '">';
+  }
 
   function spriteUrl(id, animated) {
     return SPRITES + (animated ? 'versions/generation-v/black-white/animated/' + id + '.gif' : id + '.png');
@@ -62,9 +147,9 @@ const AgentUI = (() => {
   }, 1000);
 
   const lastHtml = new WeakMap();
-  /** Replaces an element's content only when it changed; ticking times do not count. */
+  /** Replaces an element's content only when it changed; ticking times and arriving portraits do not count. */
   function setHtml(el, html) {
-    const key = html.replace(/(<span data-(?:elapsed|ago)="[^"]*">)[^<]*/g, '$1');
+    const key = html.replace(/(<span data-(?:elapsed|ago)="[^"]*">)[^<]*/g, '$1').replace(/(data-wizard="\w+") src="[^"]*"/g, '$1');
     if (lastHtml.get(el) === key) return false;
     lastHtml.set(el, key);
     el.innerHTML = html;
@@ -177,7 +262,7 @@ const AgentUI = (() => {
 
   function helperItem(h, run) {
     return '<li>' + toggle(run.id + ':' + h.id,
-      sprite(HELPER_POKEMON, 'Helper', 20, h.working ? 'working' : 'done') +
+      helperAvatar(20, h.working ? 'working' : 'done') +
       '<span class="t">' + esc(h.title) + '</span><span class="d">' + (h.working ? elapsed(h.startedAt) : between(h.startedAt, h.endedAt)) + '</span>',
       '<div class="steps">' + stepList(h.steps, h.working, run.id + ':' + h.id) + (h.now && !h.working ? '<div class="said">' + esc(h.now) + '</div>' : '') + '</div>', '') + '</li>';
   }
@@ -227,9 +312,9 @@ const AgentUI = (() => {
     }
     const st = statusOf(agent);
     setHtml(dialog.firstElementChild,
-      '<div class="ap-top">' + sprite(agent.pokemon.id, agent.pokemon.name, 80, agent.status) +
+      '<div class="ap-top">' + avatar(agent, 80, agent.status) +
         '<div class="id"><h2>' + esc(agent.label) + '</h2><div class="meta"><span class="st ' + st.cls + '">' + st.text + '</span>' + hp(agent.context) +
-        '<span>' + esc(agent.pokemon.name) + ' · ' + esc(agent.agent) + '</span>' + (agent.nextRun ? '<span>Next run ' + dayTime(agent.nextRun) + '</span>' : '') + '</div></div>' +
+        '<span>' + esc(characterOf(agent)) + ' · ' + esc(agent.agent) + '</span>' + (agent.nextRun ? '<span>Next run ' + dayTime(agent.nextRun) + '</span>' : '') + '</div></div>' +
         '<button class="btn quiet" data-close aria-label="Close">Close</button></div>' +
       needBox(agent) +
       '<h3>' + (runs.length ? 'What it has been doing' : 'No recorded runs') + '</h3>' +
@@ -264,5 +349,5 @@ const AgentUI = (() => {
     refreshPanel();
   }
 
-  return { sprite, spriteUrl, duration, between, clock, dayTime, elapsed, ago, setHtml, REASONS, dismiss, attentionOf, isDormant, statusOf, hp, plural, deliverables, open };
+  return { CASTS, setCast, currentCast: () => cast, WIZARDS, character, recast, wizardOf, characterOf, avatar, helperAvatar, sprite, spriteUrl, duration, between, clock, dayTime, elapsed, ago, setHtml, REASONS, dismiss, attentionOf, isDormant, statusOf, hp, plural, deliverables, open };
 })();

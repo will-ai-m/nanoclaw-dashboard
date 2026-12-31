@@ -1,0 +1,93 @@
+/* Hogwarts: header strip, canvas, and the HTML labels that float over it. */
+.hw { margin: -24px -32px; height: 100vh; display: flex; flex-direction: column; overflow: hidden; --script: Luminari, 'Apple Chancery', Palatino, 'Palatino Linotype', Georgia, serif; --body: Palatino, 'Palatino Linotype', 'Book Antiqua', Georgia, serif; }
+.hw-head { display: flex; align-items: center; gap: 20px; padding: 7px 20px; background: #14122a; border-bottom: 2px solid #c79a3c; font-size: 13px; color: var(--ink-2); flex: none; }
+.hw-head > *, .hw-head span { white-space: nowrap; }
+.hw-head .title { font: 20px var(--script); color: #f0d79a; }
+#hw-counts { display: flex; gap: 16px; }
+#hw-cup { display: flex; gap: 6px; margin-left: auto; font-variant-numeric: tabular-nums; }
+#hw-cup span { padding: 2px 9px 2px 6px; border-radius: 4px; color: #fff; font-weight: 600; cursor: help; }
+#hw-cup .gryffindor { background: #8d1f27; }
+#hw-cup .hufflepuff { background: #e0aa2a; color: #241d08; }
+#hw-cup .ravenclaw { background: #264a90; }
+#hw-cup .slytherin { background: #1b6b41; }
+@media (max-width: 1180px) {
+  .hw-head { flex-wrap: wrap; gap: 4px 16px; }
+  .hw-head .title { display: none; }
+}
+
+.hw-stage { position: relative; flex: 1; min-height: 0; background: #0b1030; overflow: hidden; }
+.hw-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.hw-stage canvas.hit { cursor: pointer; }
+.hw-notice { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 40px; text-align: center; font: 20px var(--script); color: #f0d79a; pointer-events: none; }
+.hw-notice[hidden] { display: none; }
+.hw-notice a { pointer-events: auto; }
+
+.hw-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.hw-labels > * { position: absolute; left: 0; top: 0; will-change: transform; border: 0; background: none; color: inherit; }
+.hw-labels > [hidden] { display: none; }
+.hw-labels button { pointer-events: auto; cursor: pointer; }
+.hw-labels button:focus-visible { outline: 2px solid #f0d79a; outline-offset: 2px; }
+
+/* Room names; the second line says what being there means. */
+.hw-sign { display: flex; flex-direction: column; align-items: center; padding: 1px 8px 2px; border-radius: 4px; text-shadow: 0 1px 2px #000; }
+.hw-sign b { max-width: 11em; font: 13px/1.2 var(--script); color: #f3dda6; text-align: center; }
+.hw-sign span { font: italic 11px/1.2 var(--body); color: #f0eaf3; white-space: nowrap; }
+.hw-labels > .hw-sign { background: rgba(18, 14, 34, 0.55); }
+.hw-labels > .hw-sign.far-off { background: rgba(18, 14, 34, 0.38); }
+.hw-labels > .hw-sign.busy { background: rgba(18, 14, 34, 0.78); box-shadow: inset 0 0 0 1px rgba(217, 169, 63, 0.75); }
+.hw-sign { transition: opacity 0.25s; }
+.hw-sign.covered:not(:hover, :focus-visible) { opacity: 0; }
+.hw-labels > .hw-sign:hover, .hw-labels > .hw-sign:focus-visible { background: #2a2146; }
+.hw-labels[data-zoom='far'] .hw-sign b { font-size: 11px; }
+.hw-labels[data-zoom='far'] .hw-sign span { display: none; }
+.hw-labels[data-zoom='near'] .hw-sign b { font-size: 17px; }
+.hw-labels[data-zoom='near'] .hw-sign span { font-size: 13px; }
+
+.hw-tag { max-width: 132px; padding: 1px 7px 1px 6px; border-radius: 3px; font: 600 11px/16px var(--body); color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; z-index: 2; }
+.hw-labels > .hw-tag { background: rgba(16, 13, 28, 0.88); border-left: 4px solid #888; }
+.hw-labels > .hw-tag.gryffindor { border-left-color: #d3343f; }
+.hw-labels > .hw-tag.hufflepuff { border-left-color: #f0b92e; }
+.hw-labels > .hw-tag.ravenclaw { border-left-color: #4a7de0; }
+.hw-labels > .hw-tag.slytherin { border-left-color: #2fa565; }
+.hw-tag:hover, .hw-tag:focus-visible { max-width: none; z-index: 6; }
+.hw-labels[data-zoom='near'] .hw-tag { font-size: 14px; line-height: 20px; max-width: 220px; }
+
+/* The character's name, close up. */
+.hw-tag i { display: none; font-weight: 400; color: #f3dda6; }
+.hw-labels[data-zoom='near'] .hw-tag i, .hw-tag:is(:hover, :focus-visible) i { display: inline; }
+/* Hedwig, Dobby and the others who live here play no agent, so there is nothing to open. */
+.hw-labels > .hw-tag.local { border-left: 0; padding-left: 7px; font-weight: 400; color: #f3dda6; }
+.hw-labels[data-zoom='far'] .hw-tag { font-size: 10px; line-height: 14px; max-width: 104px; padding: 0 5px 0 4px; }
+
+/* Too small to read everything: only those who need you speak. */
+.hw-labels[data-zoom='tiny'] :is(.hw-sign, .hw-tag, .hw-zzz) { display: none; }
+
+/* Speech on parchment */
+.hw-bubble { width: max-content; max-width: 178px; padding: 6px 11px 5px; border-radius: 4px; font: 600 12px/1.3 var(--body); text-align: center; z-index: 4; }
+.hw-labels > .hw-bubble { background: #f3e4bf; color: #35230f; box-shadow: inset 0 0 0 1px #c9a660, inset 0 0 14px rgba(150, 100, 40, 0.35), 0 2px 8px rgba(0, 0, 0, 0.5); }
+.hw-bubble .t { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.hw-bubble .d { font-weight: 400; font-size: 11px; color: #6f5432; }
+.hw-bubble::after { content: ''; position: absolute; left: calc(50% + var(--lean, 0px) - 5px); top: 100%; border: 5px solid transparent; border-top-color: #f3e4bf; border-bottom: 0; }
+.hw-bubble::before { content: ''; position: absolute; left: calc(50% + var(--lean, 0px) - 1px); top: 100%; width: 2px; height: calc(var(--stem, 0px) + 4px); background: #f3e4bf; }
+.hw-bubble .who { display: none; font-weight: 700; }
+/* Too far from its speaker for a stem, so it says who is talking. */
+.hw-bubble.apart .who { display: inline; }
+.hw-bubble.apart::before, .hw-bubble.apart::after { display: none; }
+.hw-labels > .hw-bubble.needs { background: #8d1622; color: #fff3d6; box-shadow: inset 0 0 0 1px #f0c25a, 0 2px 10px rgba(0, 0, 0, 0.6); }
+.hw-bubble.needs .t { -webkit-line-clamp: 4; }
+.hw-bubble.brief .t { -webkit-line-clamp: 2; }
+.hw-bubble.needs .d { color: #f1c9a8; }
+.hw-bubble.needs::after { border-top-color: #8d1622; }
+.hw-bubble.needs::before { background: #8d1622; }
+.hw-labels:is([data-zoom='far'], [data-zoom='tiny']) .hw-bubble { font-size: 11px; max-width: 150px; padding: 4px 8px; }
+.hw-labels[data-zoom='near'] .hw-bubble { font-size: 15px; max-width: 260px; }
+
+.hw-zzz { font: italic 700 13px var(--body); color: #dfe6ff; text-shadow: 0 1px 3px #000; animation: hw-zzz 3s ease-in-out infinite; z-index: 1; }
+@keyframes hw-zzz { 0%, 100% { opacity: 0.2; } 50% { opacity: 0.95; } }
+@media (prefers-reduced-motion: reduce) { .hw-zzz { animation: none; } }
+
+/* What a Patronus has come to say */
+.hw-silver { z-index: 5; padding: 1px 9px 2px; border-radius: 9px; font: italic 600 13px/18px var(--body); color: #eaf5ff; text-shadow: 0 0 8px #7db8ff, 0 1px 2px #000; white-space: nowrap; }
+.hw-labels > .hw-silver { background: rgba(30, 52, 96, 0.62); }
+
+.hw.frozen *, .hw.frozen *::before { animation: none !important; }

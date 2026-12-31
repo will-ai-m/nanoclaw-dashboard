@@ -47,7 +47,7 @@
     items.sort((x, y) => urgency.indexOf(x.a.type) - urgency.indexOf(y.a.type) || y.a.since.localeCompare(x.a.since));
     $('mc-needs').hidden = items.length === 0;
     AgentUI.setHtml($('mc-needs-list'), items.map(({ agent, a }) =>
-      '<div class="need">' + AgentUI.sprite(agent.pokemon.id, agent.pokemon.name, 56, 'idle') +
+      '<div class="need">' + AgentUI.avatar(agent, 56, 'idle') +
         '<div><div class="who"><b>' + esc(agent.label) + '</b>' + AgentUI.REASONS[a.type] + ' · ' + AgentUI.ago(a.since) + '</div>' +
         '<div class="what">' + esc(a.text) + '</div></div>' +
         '<div class="acts">' +
@@ -64,7 +64,7 @@
     const run = agent.current;
     const who = run.ask === 'Scheduled run' ? '' : '<b>Asked:</b> ';
     return '<article class="now' + (solo ? ' solo' : '') + '">' +
-      '<div class="now-top">' + AgentUI.sprite(agent.pokemon.id, agent.pokemon.name, 72, 'working') +
+      '<div class="now-top">' + AgentUI.avatar(agent, 72, 'working') +
         '<div class="id"><button class="name" data-open="' + esc(agent.id) + '" data-run="' + esc(run.id) + '">' + esc(agent.label) + '</button>' +
         '<div class="meta"><span class="st working">Working for ' + AgentUI.elapsed(run.startedAt) + '</span>' + AgentUI.hp(agent.context) + '</div></div></div>' +
       '<p class="now-ask">' + who + esc(run.ask) + '</p>' +
@@ -80,7 +80,7 @@
     const busy = helpers.filter((h) => h.working);
     const done = helpers.length - busy.length;
     return '<div class="helpers">' + busy.map((h) =>
-      '<div class="helper">' + AgentUI.sprite(HELPER_POKEMON, 'Helper', 24, 'working') + '<span class="t"><b>' + esc(h.title) + '</b> ' + esc(h.now || '') + '</span>' +
+      '<div class="helper">' + AgentUI.helperAvatar(24, 'working') + '<span class="t"><b>' + esc(h.title) + '</b> ' + esc(h.now || '') + '</span>' +
       '<span class="d">' + AgentUI.elapsed(h.startedAt) + '</span></div>').join('') +
       (done ? '<div class="helper"><span class="t">' + AgentUI.plural(done, 'helper') + ' finished</span></div>' : '') + '</div>';
   }
@@ -163,7 +163,7 @@
 
     const state = agent.current ? esc(agent.current.latest) : st.text;
     return '<div class="lane ' + agent.status + '">' +
-      '<button class="who" data-open="' + esc(agent.id) + '">' + AgentUI.sprite(agent.pokemon.id, agent.pokemon.name, 40, agent.status) +
+      '<button class="who" data-open="' + esc(agent.id) + '">' + AgentUI.avatar(agent, 40, agent.status) +
         '<span><span class="n">' + esc(agent.label) + '</span><span class="st ' + st.cls + '">' + state +
         (agent.current || !agent.lastActive ? '' : ' · ' + AgentUI.ago(agent.lastActive)) + '</span></span></button>' +
       '<div class="track">' + scale.grid + checks.join('') + bars.join('') + upcoming + '</div>' +
@@ -243,7 +243,7 @@
           : (row.count > 1 ? 'Checked ' + row.count + ' times' : 'Checked') + ', nothing to do' + (span && ', ' + span);
       const meta = run ? [AgentUI.deliverables(run), AgentUI.between(run.startedAt, run.endedAt)].filter(Boolean).join(' · ') : '';
       html += '<li class="row' + (!run && !row.failed ? ' muted' : '') + '"><span class="when">' + AgentUI.dayTime(row.at).replace('Yesterday', 'Yest.') + '</span>' +
-        AgentUI.sprite(agent.pokemon.id, agent.pokemon.name, 36, 'idle') +
+        AgentUI.avatar(agent, 36, 'idle') +
         '<button class="open" data-open="' + esc(agent.id) + '"' + (run ? ' data-run="' + esc(run.id) + '"' : '') + '><span class="n">' + esc(agent.label) + '</span><span class="r">' + text + '</span></button>' +
         '<span class="m">' + meta + '</span></li>';
     });
@@ -316,6 +316,13 @@
       AgentUI.dismiss(dismiss.dataset.dismiss);
       return draw();
     }
+    const cast = e.target.closest('[data-cast-choice]');
+    if (cast) {
+      localStorage.setItem('mc-cast', cast.dataset.castChoice);
+      AgentUI.setCast(cast.dataset.castChoice);
+      drawCast();
+      return draw();
+    }
     const range = e.target.closest('[data-hours]');
     if (range) {
       hours = Number(range.dataset.hours);
@@ -331,6 +338,13 @@
       '<button data-hours="' + h + '" aria-pressed="' + (Number(h) === hours) + '">' + text + '</button>').join(''));
   }
 
+  function drawCast() {
+    if (!$('mc-cast')) return;
+    AgentUI.setHtml($('mc-cast'), Object.entries(AgentUI.CASTS).map(([id, name]) =>
+      '<button data-cast-choice="' + id + '" aria-pressed="' + (id === AgentUI.currentCast()) + '">' + name + '</button>').join(''));
+  }
+
+  drawCast();
   drawRange();
   refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, 3000);

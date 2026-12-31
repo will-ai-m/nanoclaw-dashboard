@@ -1,4 +1,5 @@
 import { layout } from '../layout.js';
+import { THREE_IMPORT_MAP } from '../three.js';
 
 /** Styles and script live in public/assets; this is the frame they fill. */
 export function missionPage(): string {
@@ -9,6 +10,7 @@ export function missionPage(): string {
         <h2>Mission Control</h2>
         <span class="mc-summary" id="mc-summary" aria-live="polite"></span>
         <span class="mc-live" id="mc-live"></span>
+        <span class="seg" id="mc-cast" role="group" aria-label="Who plays the agents"></span>
       </div>
       <div class="mc-stale" id="mc-stale" role="status" hidden></div>
 
@@ -33,6 +35,7 @@ export function missionPage(): string {
         <ul class="feed" id="mc-feed"></ul>
       </section>
     </div>
+    ${THREE_IMPORT_MAP}
     <script src="/assets/agent-panel.js"></script>
     <script src="/assets/mission.js"></script>
   `);

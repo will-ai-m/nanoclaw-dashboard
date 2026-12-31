@@ -31,3 +31,4 @@
 .o3-zzz { font: bold 15px var(--mono); color: #dfe6ff; text-shadow: 0 1px 3px #000; animation: o3-zzz 3s ease-in-out infinite; }
 @keyframes o3-zzz { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .o3-zzz { animation: none; } }
+.o3.frozen *, .o3.frozen *::before { animation: none !important; }
